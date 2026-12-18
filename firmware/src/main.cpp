@@ -78,7 +78,7 @@ static const char CT[] PROGMEM =
 "United States|Washington|2|0|EST5EDT,M3.2.0,M11.1.0|ISNA|BRWB--\n" "Canada|Ottawa|2|0|EST5EDT,M3.2.0,M11.1.0|ISNA|ZRWR--dR\n" "Australia|Canberra|3|0|AEST-10AEDT,M10.1.0,M4.1.0/3|MWL|SB----jWdW\n"
 "New Zealand|Wellington|3|0|NZST-12NZDT,M9.5.0,M4.1.0/3|MWL|SB----jWdR\n" "South Africa|Pretoria|3|0|SAST-2|MWL|HRGB--\n" "Nigeria|Abuja|3|0|WAT-1|MWL|VGWG--\n"
 "Kenya|Nairobi|3|0|EAT-3|MWL|HKRG--\n" "Senegal|Dakar|3|0|GMT0|MWL|VGYR--dG\n";
-struct Cfg { uint32_t magic; uint8_t ctry, method; char city[28]; char tz[44]; char spk[16]; } cfg;     // stored at EEPROM offset 300 (separate from Store, nothing is wiped)
+struct Cfg { uint32_t magic; uint8_t ctry, method; char city[28]; char tz[44]; char spk[16]; uint32_t lastUpd; } cfg;     // stored at EEPROM offset 300 (separate from Store, nothing is wiped)
 #define CFG_MAGIC 0xC0FFEE03
 const char* spkIp() { return cfg.spk[0] ? cfg.spk : SPEAKER_IP; }   // speaker: saved via /speaker?ip=, else the build default
 static_assert(sizeof(Store) <= 300, "Store overlaps Cfg");
@@ -794,7 +794,7 @@ mRGunUHBcnWEvgJBQl9nJEiU0Zsnvgc/ubhPgXRR4Xq37Z0j4r7g1SgEEzwxA57d
 emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
 -----END CERTIFICATE-----
 )PEM";
-static const char ROOT_DIGI[] PROGMEM = R"PEM(
+static const char ROOT_DIGI_UNUSED[] PROGMEM = R"PEM(
 -----BEGIN CERTIFICATE-----
 MIIDjjCCAnagAwIBAgIQAzrx5qcRqaC7KGSxHQn65TANBgkqhkiG9w0BAQsFADBh
 MQswCQYDVQQGEwJVUzEVMBMGA1UEChMMRGlnaUNlcnQgSW5jMRkwFwYDVQQLExB3
@@ -826,9 +826,10 @@ String autoUpdate() {                                           // GitHub releas
 #else
   if (!WiFi.isConnected()) return "no wifi";
   time_t now = time(nullptr); if (now < 1700000000) return "no time yet";
-  String pa = FPSTR(ROOT_ISRG), pb = FPSTR(ROOT_DIGI);
-  BearSSL::X509List roots; roots.append(pa.c_str()); roots.append(pb.c_str()); pa = ""; pb = "";
+  BearSSL::X509List roots; { String pa = FPSTR(ROOT_ISRG); roots.append(pa.c_str()); }   // GitHub currently chains to ISRG Root X1
   int ver = 0;
+  if (cfg.lastUpd <= (uint32_t)now && (uint32_t)now - cfg.lastUpd < 6 * 3600 - 60) return String("checked recently");
+  cfg.lastUpd = (uint32_t)now; saveCfg();                                  // stamp first: a crash can never cause a reboot loop
   { BearSSL::WiFiClientSecure c; c.setTrustAnchors(&roots); c.setX509Time(now); c.setBufferSizes(1024, 512); c.setTimeout(10000);
     HTTPClient http; http.useHTTP10(true); http.setTimeout(10000);
     if (!http.begin(c, String(UPDATE_BASE) + "version.txt")) return "begin failed";
@@ -837,7 +838,10 @@ String autoUpdate() {                                           // GitHub releas
     http.end();
     if (code != 200) { char e[80]; c.getLastSSLError(e, sizeof e); return String("version check http ") + code + " " + e; } }
   if (ver <= FW_VERSION) return String("up to date, running ") + FW_VERSION + ", latest " + ver;
-  BearSSL::WiFiClientSecure c; c.setTrustAnchors(&roots); c.setX509Time(now); c.setBufferSizes(16709, 512); c.setTimeout(20000);   // GitHub sends full 16 KB TLS records
+  BearSSL::WiFiClientSecure c; c.setTrustAnchors(&roots); c.setX509Time(now); c.setTimeout(20000);
+  bool small = c.probeMaxFragmentLength("raw.githubusercontent.com", 443, 1024);          // server can use small TLS records?
+  if (small) c.setBufferSizes(1024, 512);
+  else { if (ESP.getMaxFreeBlockSize() < 19000) return String("not enough memory for download, block ") + ESP.getMaxFreeBlockSize(); c.setBufferSizes(16709, 512); }
   ESPhttpUpdate.setClientTimeout(20000); ESPhttpUpdate.rebootOnUpdate(true); ESPhttpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   t_httpUpdate_return r = ESPhttpUpdate.update(c, String(UPDATE_BASE) + "latest.bin");
   return String("update to ") + ver + " failed: " + ESPhttpUpdate.getLastErrorString() + " heap " + ESP.getFreeHeap();   // on success the box reboots
@@ -887,7 +891,7 @@ void setup() {
     }
   });
   web.on("/azan", []() { azanTestIdx = constrain(web.arg("i").toInt(), 0, 5); azanTestUntil = millis() + (web.hasArg("s") ? web.arg("s").toInt() : 60) * 1000UL; web.send(200, "text/plain", "azan screen test"); });
-  web.on("/autoupdate", []() { updMsg = autoUpdate(); web.send(200, "text/plain", updMsg + "\n"); });
+  web.on("/autoupdate", []() { cfg.lastUpd = 0; updMsg = autoUpdate(); web.send(200, "text/plain", updMsg + "\n"); });
   web.on("/speaker", []() { if (web.hasArg("ip")) { strlcpy(cfg.spk, web.arg("ip").c_str(), sizeof cfg.spk); saveCfg(); } web.send(200, "text/plain", String("speaker ") + spkIp() + "\n"); });
   web.on("/cast/start", []() { int8_t ov = -1; float v = web.hasArg("v") ? web.arg("v").toInt() / 100.0f : 0.20f; bool ok = castStartRadio(v, &ov);
     if (ok) { st.castActive = 1; st.origVol = ov; st.castStart = (uint32_t)time(nullptr); saveStore(); }
