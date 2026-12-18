@@ -13,6 +13,7 @@
 #include <ESP8266HTTPClient.h>
 #include <ESP8266HTTPUpdateServer.h>
 #include <ESP8266httpUpdate.h>
+#include <ESP8266mDNS.h>
 #include <WiFiClientSecure.h>
 #include <DNSServer.h>
 #include <EEPROM.h>
@@ -78,9 +79,13 @@ static const char CT[] PROGMEM =
 "United States|Washington|2|0|EST5EDT,M3.2.0,M11.1.0|ISNA|BRWB--\n" "Canada|Ottawa|2|0|EST5EDT,M3.2.0,M11.1.0|ISNA|ZRWR--dR\n" "Australia|Canberra|3|0|AEST-10AEDT,M10.1.0,M4.1.0/3|MWL|SB----jWdW\n"
 "New Zealand|Wellington|3|0|NZST-12NZDT,M9.5.0,M4.1.0/3|MWL|SB----jWdR\n" "South Africa|Pretoria|3|0|SAST-2|MWL|HRGB--\n" "Nigeria|Abuja|3|0|WAT-1|MWL|VGWG--\n"
 "Kenya|Nairobi|3|0|EAT-3|MWL|HKRG--\n" "Senegal|Dakar|3|0|GMT0|MWL|VGYR--dG\n";
-struct Cfg { uint32_t magic; uint8_t ctry, method; char city[28]; char tz[44]; char spk[16]; uint32_t lastUpd; } cfg;     // stored at EEPROM offset 300 (separate from Store, nothing is wiped)
-#define CFG_MAGIC 0xC0FFEE03
-const char* spkIp() { return cfg.spk[0] ? cfg.spk : SPEAKER_IP; }   // speaker: saved via /speaker?ip=, else the build default
+struct Cfg { uint32_t magic; uint8_t ctry, method; char city[28]; char tz[44]; struct SpkCfg { char ip[16]; uint8_t on, act; int8_t vol; } sp[4]; uint32_t lastUpd; } cfg;     // stored at EEPROM offset 300 (separate from Store, nothing is wiped)
+#define CFG_MAGIC 0xC0FFEE04
+// ---- speakers: up to 4 Cast speakers, found by mDNS on the same Wi-Fi. Azan plays on every enabled one ----
+char spkName[4][26]; bool spkVideo[4];                           // RAM only, filled by discovery
+const char* spkIp() { for (int k = 0; k < 4; k++) if (cfg.sp[k].ip[0] && cfg.sp[k].on) return cfg.sp[k].ip; return SPEAKER_IP; }   // first enabled speaker (manual /cast/* tests)
+int spkFind(const char* ip) { for (int k = 0; k < 4; k++) if (!strcmp(cfg.sp[k].ip, ip)) return k; return -1; }
+bool anySpk() { for (int k = 0; k < 4; k++) if (cfg.sp[k].ip[0] && cfg.sp[k].on) return true; return strlen(SPEAKER_IP) > 0; }
 static_assert(sizeof(Store) <= 300, "Store overlaps Cfg");
 struct Ct { char name[24], city[28], tz[44], abbr[8], flag[16]; uint8_t method, school; } ct;       // active country settings
 bool ctLine(int idx, char* out, size_t n) {
@@ -630,8 +635,9 @@ String jv(const String& s, const String& key, int from = 0) {
   int j = i; while (j < (int)s.length() && s[j] != ',' && s[j] != '}' && s[j] != ']') j++;
   return s.substring(i, j);
 }
+const char* castTarget = nullptr;                                // set while playing on a specific speaker
 bool castOpen() {
-  IPAddress ip; ip.fromString(spkIp());
+  IPAddress ip; ip.fromString(castTarget ? castTarget : spkIp());
   if (ccl) { delete ccl; ccl = nullptr; }
   ccl = new BearSSL::WiFiClientSecure(); ccl->setInsecure(); ccl->setBufferSizes(4096, 1024); ccl->setTimeout(6000);
   if (!ccl->connect(ip, 8009)) { castLog = "connect failed"; delete ccl; ccl = nullptr; return false; }
@@ -745,9 +751,16 @@ bool azanTick(time_t now) {                                   // true while the 
 }
 void castTick(time_t now, struct tm* t) {
   static uint32_t lastTry = 0; uint32_t ms = millis();
-  if (!strlen(spkIp()) || !WiFi.isConnected() || (lastTry && ms - lastTry < 15000)) return;
+  if (!anySpk() || !WiFi.isConnected() || (lastTry && ms - lastTry < 15000)) return;
   if (st.castActive) {
-    if ((uint32_t)now >= st.castStart + PLAY_SECONDS) { lastTry = ms ? ms : 1; if (castStop(st.origVol)) { st.castActive = 0; saveStore(); lastRadioFetch = 0; } }
+    if ((uint32_t)now >= st.castStart + PLAY_SECONDS) {                  // stop + restore volume on every speaker that is playing
+      lastTry = ms ? ms : 1; bool left = false;
+      for (int k = 0; k < 4; k++) if (cfg.sp[k].act) { castTarget = cfg.sp[k].ip; if (castStop(cfg.sp[k].vol)) cfg.sp[k].act = 0; else left = true; }
+      castTarget = nullptr;
+      if ((uint32_t)now > st.castStart + PLAY_SECONDS + 300) { left = false; for (int k = 0; k < 4; k++) cfg.sp[k].act = 0; }   // give up on an unreachable speaker
+      saveCfg();
+      if (!left) { st.castActive = 0; saveStore(); }
+    }
     return;
   }
   const int16_t* p = timesFor(now, 0); if (!p) return;
@@ -756,8 +769,13 @@ void castTick(time_t now, struct tm* t) {
   for (int k = 0; k < 5; k++) {
     int i = idx[k]; long ev = p[i] * 60L; int key = dayKey(t) * 10 + i;
     if (nowSec >= ev && nowSec < ev + 120 && st.lastTrig != key) {
-      lastTry = ms ? ms : 1; int8_t ov = -1;
-      if (castStartRadio(PRAYER_VOL[i], &ov)) { st.lastTrig = key; st.castActive = 1; st.origVol = ov; st.castStart = (uint32_t)now; saveStore(); }
+      lastTry = ms ? ms : 1; bool any = false;
+      for (int q = 0; q < 4; q++) if (cfg.sp[q].ip[0] && cfg.sp[q].on) {  // every enabled speaker
+        castTarget = cfg.sp[q].ip; int8_t ov = -1; bool ok = castStartRadio(PRAYER_VOL[i], &ov);
+        cfg.sp[q].act = ok; cfg.sp[q].vol = ov; any |= ok;
+      }
+      castTarget = nullptr; saveCfg();
+      if (any) { st.lastTrig = key; st.castActive = 1; st.castStart = (uint32_t)now; saveStore(); }
       return;
     }
   }
@@ -852,11 +870,41 @@ String autoUpdate() {                                           // GitHub releas
 #endif
 }
 
+String speakerSummary() { String o; for (int k = 0; k < 4; k++) if (cfg.sp[k].ip[0]) o += String(cfg.sp[k].ip) + (cfg.sp[k].on ? "=on " : "=off "); return o.length() ? o : "none"; }
+String txtVal(const char* t, const char* key) {                  // TXT items arrive as "k=v;k=v;..."
+  String o; if (!t) return o; size_t kl = strlen(key); const char* p = t;
+  while (*p) { if (!strncmp(p, key, kl) && p[kl] == '=') { const char* e = strchr(p + kl + 1, ';'); o = e ? String(p + kl + 1).substring(0, e - (p + kl + 1)) : String(p + kl + 1); return o; }
+    const char* e = strchr(p, ';'); if (!e) break; p = e + 1; }
+  return o;
+}
+MDNSResponder::hMDNSServiceQuery castQ = 0; bool mdnsOn = false;
+void discoverSpk() {
+  if (!castQ) return; bool changed = false; uint32_t n = MDNS.answerCount(castQ);
+  for (uint32_t i = 0; i < n; i++) {
+    if (!MDNS.hasAnswerIP4Address(castQ, i)) continue;
+    String ip = MDNS.answerIP4Address(castQ, i, 0).toString(); const char* t = MDNS.answerTxts(castQ, i);
+    long ca = txtVal(t, "ca").toInt(); bool audio = (ca & 4) && !(ca & 1);        // audio output and no video output = a speaker (video devices are never enrolled automatically)
+    int k = spkFind(ip.c_str());
+    if (k < 0) { for (int q = 0; q < 4; q++) if (!cfg.sp[q].ip[0]) { k = q; break; } if (k < 0) continue;
+      strlcpy(cfg.sp[k].ip, ip.c_str(), 16); cfg.sp[k].on = audio ? 1 : 0; cfg.sp[k].act = 0; cfg.sp[k].vol = -1; changed = true; }
+    String fn = txtVal(t, "fn"); if (fn.length()) strlcpy(spkName[k], fn.c_str(), sizeof spkName[k]); spkVideo[k] = !audio;
+  }
+  if (changed) saveCfg();
+}
+String speakersPage() {
+  String h = F("<html><head><meta name=viewport content='width=device-width'></head><body style='font-family:sans-serif;font-size:17px'><h3>Cast speakers on this Wi-Fi</h3><p>The azan plays on every speaker switched ON. New audio speakers are enrolled automatically; video devices are listed but stay OFF unless you switch them on.<p>");
+  for (int k = 0; k < 4; k++) if (cfg.sp[k].ip[0]) {
+    h += String("<p><b>") + (spkName[k][0] ? spkName[k] : "(saved, not seen yet)") + "</b> " + cfg.sp[k].ip + (spkVideo[k] ? " [video device]" : "") + " : " + (cfg.sp[k].on ? "ON" : "OFF")
+       + " <a href='/speakers?ip=" + cfg.sp[k].ip + "&on=" + (cfg.sp[k].on ? "0" : "1") + "'>switch " + (cfg.sp[k].on ? "off" : "on") + "</a> | <a href='/speakers?ip=" + cfg.sp[k].ip + "&del=1'>forget</a>";
+  }
+  h += F("<p><a href='/speakers?scan=1'>Scan again</a><p>Add by IP: <form action=/speakers><input name=add><button>Add</button></form></body></html>");
+  return h;
+}
 void setup() {
   pinMode(BL_PIN, OUTPUT); setBacklight(bright);
   tft.init(); tft.setRotation(0); tft.invertDisplay(invOn); tft.fillScreen(C_BG);
   drawNameC("Starting...", 120, 108, 24, C_TXT);
-  loadStore(); loadCfg(); if (!cfg.spk[0] && strlen(SPEAKER_IP)) { strlcpy(cfg.spk, SPEAKER_IP, sizeof cfg.spk); saveCfg(); } ctLoad();
+  loadStore(); loadCfg(); if (strlen(SPEAKER_IP) && spkFind(SPEAKER_IP) < 0) { for (int k = 0; k < 4; k++) if (!cfg.sp[k].ip[0]) { strlcpy(cfg.sp[k].ip, SPEAKER_IP, 16); cfg.sp[k].on = 1; saveCfg(); break; } } ctLoad();
 
   WiFi.persistent(false); WiFi.setAutoReconnect(true);
   WiFi.mode(WIFI_STA);
@@ -869,7 +917,7 @@ void setup() {
   web.on("/", []() { web.send(200, "text/plain", String("SmallTV custom fw. IP ") + WiFi.localIP().toString() + "\n/info  /country  /inv?on=0|1  /bl?v=0-100  /rot?r=0-3  /wifi  /update (OTA)\n"); });
   web.on("/info", []() {
     time_t now = time(nullptr); struct tm t; localtime_r(&now, &t); char b[32]; strftime(b, sizeof b, "%Y-%m-%d %H:%M:%S", &t);
-    String o = String("firmware ") + FW_VERSION + " update: " + updMsg + "\nspeaker " + spkIp() + "\ncountry " + ct.name + " city " + ct.city + " method " + ct.method + " school " + ct.school + " tz " + ct.tz + "\ntime " + b + "\nssid " + WiFi.SSID() + " rssi " + WiFi.RSSI() + " ch " + WiFi.channel() + "\n";
+    String o = String("firmware ") + FW_VERSION + " update: " + updMsg + "\nspeakers " + speakerSummary() + "\ncountry " + ct.name + " city " + ct.city + " method " + ct.method + " school " + ct.school + " tz " + ct.tz + "\ntime " + b + "\nssid " + WiFi.SSID() + " rssi " + WiFi.RSSI() + " ch " + WiFi.channel() + "\n";
     for (int i = 0; i < 8; i++) if (st.days[i].key) { o += String(st.days[i].key) + ":"; for (int k = 0; k < 6; k++) o += " " + hhmm(st.days[i].p[k]); o += "\n"; }
     if (now > 1700000000) { Info I = computeInfo(now, &t); if (I.ok) { o += String("next ") + NAMES[I.nextIdx] + " " + hhmm(I.nextAbs) + " in " + I.secsLeft + "s\n"; o += I.curLine + "\n"; for (int i = 0; i < I.nEx; i++) o += I.ex[i] + "\n"; } }
     int hy, hm, hd; hijri(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, hy, hm, hd);
@@ -896,7 +944,12 @@ void setup() {
   });
   web.on("/azan", []() { azanTestIdx = constrain(web.arg("i").toInt(), 0, 5); azanTestUntil = millis() + (web.hasArg("s") ? web.arg("s").toInt() : 60) * 1000UL; web.send(200, "text/plain", "azan screen test"); });
   web.on("/autoupdate", []() { cfg.lastUpd = 0; updMsg = autoUpdate(); web.send(200, "text/plain", updMsg + "\n"); });
-  web.on("/speaker", []() { if (web.hasArg("ip")) { strlcpy(cfg.spk, web.arg("ip").c_str(), sizeof cfg.spk); saveCfg(); } web.send(200, "text/plain", String("speaker ") + spkIp() + "\n"); });
+  web.on("/speakers", []() {
+    if (web.hasArg("scan")) discoverSpk();
+    if (web.hasArg("add")) { String ip = web.arg("add"); IPAddress t; if (t.fromString(ip) && spkFind(ip.c_str()) < 0) for (int q = 0; q < 4; q++) if (!cfg.sp[q].ip[0]) { strlcpy(cfg.sp[q].ip, ip.c_str(), 16); cfg.sp[q].on = 1; cfg.sp[q].vol = -1; saveCfg(); break; } }
+    if (web.hasArg("ip")) { int k = spkFind(web.arg("ip").c_str()); if (k >= 0) { if (web.hasArg("del")) { memset(&cfg.sp[k], 0, sizeof cfg.sp[k]); spkName[k][0] = 0; spkVideo[k] = false; } else if (web.hasArg("on")) cfg.sp[k].on = web.arg("on") == "1"; saveCfg(); } }
+    web.send(200, "text/html", speakersPage());
+  });
   web.on("/cast/start", []() { int8_t ov = -1; float v = web.hasArg("v") ? web.arg("v").toInt() / 100.0f : 0.20f; bool ok = castStartRadio(v, &ov);
     if (ok) { st.castActive = 1; st.origVol = ov; st.castStart = (uint32_t)time(nullptr); saveStore(); }
     web.send(200, "text/plain", String(ok ? "started" : "failed") + " orig=" + ov + " " + castLog + "\n"); });
@@ -946,6 +999,8 @@ void loop() {
   lastSec = t.tm_sec;
 
   ensureDays(now, ms);
+  if (WiFi.isConnected() && !mdnsOn) { mdnsOn = MDNS.begin("smalltv"); if (mdnsOn) castQ = MDNS.installServiceQuery("googlecast", "tcp", [](const MDNSResponder::MDNSServiceInfo&, MDNSResponder::AnswerType, bool) {}); }
+  if (mdnsOn) { MDNS.update(); static uint32_t nextScan = 20000; if ((int32_t)(ms - nextScan) >= 0) { nextScan = ms + 60000; discoverSpk(); } }
   { static uint32_t nextSave = 0, nextUpd = 120000; // remember the network we joined (survives updating to a build without built-in networks)
     if (WiFi.isConnected() && (int32_t)(ms - nextSave) >= 0) { nextSave = ms + 60000; String ss = WiFi.SSID(), pw = WiFi.psk();
       if (ss.length() && (ss != st.ssid || pw != st.pass)) { strlcpy(st.ssid, ss.c_str(), sizeof st.ssid); strlcpy(st.pass, pw.c_str(), sizeof st.pass); saveStore(); } }

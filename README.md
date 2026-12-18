@@ -18,6 +18,12 @@ Standalone prayer-time clock firmware for the **GeekMagic SmallTV-Ultra** (ESP82
 
 *Six frames, 5 seconds apart: the green box rolls from the next prayer with its countdown (Subuh) through Witr, Tahajjud, Syuruk, Dhuha and Zohor while the clock runs. The Wi-Fi box is blurred in this public copy.*
 
+## Speakers (azan on every speaker on the Wi-Fi)
+The box scans its Wi-Fi for Google Cast speakers (mDNS `_googlecast._tcp`) every minute. Up to 4 speakers are remembered. New **audio-only** speakers are switched **ON** automatically; devices that report video output are listed but stay **OFF** until you switch them on. At each prayer time the box starts the radio stream on every speaker that is ON, at the prayer's volume, then stops and restores each speaker's previous volume.
+Manage them at `http://<box-ip>/speakers` (scan, switch on/off, forget, add by IP).
+
+The box cannot give a speaker your Wi-Fi name and password: a speaker must already be on the same Wi-Fi (set it up once with its own app, for example Google Home or Mi Home), after which the box finds it by itself.
+
 ## Automatic updates
 Every box checks `releases/version.txt` in this repo at start-up and every 6 hours. If the number is higher than its own, it downloads `releases/latest.bin` and installs it, then reboots. The download is over HTTPS, checked against pinned GitHub root certificates (never "insecure"), and the Wi-Fi network and speaker are remembered across the update. Check now: `http://<box-ip>/autoupdate`. To release: `./publish.sh <new version number> "what changed"` (maintainer).
 
