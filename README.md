@@ -14,6 +14,10 @@ Standalone prayer-time clock firmware for the **GeekMagic SmallTV-Ultra** (ESP82
 
 *Azan screen shown while the prayer time plays: the prayer name in a yellow box, then the start time, "to", and the end time.*
 
+![Green box rotation](images/screen-rotation.jpg)
+
+*The green box rolls every 5 seconds: the next prayer with its countdown (Subuh), then the other periods: Witr, Tahajjud, Syuruk, Dhuha, Zohor.*
+
 ## Automatic updates
 Every box checks `releases/version.txt` in this repo at start-up and every 6 hours. If the number is higher than its own, it downloads `releases/latest.bin` and installs it, then reboots. The download is over HTTPS, checked against pinned GitHub root certificates (never "insecure"), and the Wi-Fi network and speaker are remembered across the update. Check now: `http://<box-ip>/autoupdate`. To release: `./publish.sh <new version number> "what changed"` (maintainer).
 
