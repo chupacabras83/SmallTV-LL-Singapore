@@ -837,10 +837,10 @@ String autoUpdate() {                                           // GitHub releas
     http.end();
     if (code != 200) { char e[80]; c.getLastSSLError(e, sizeof e); return String("version check http ") + code + " " + e; } }
   if (ver <= FW_VERSION) return String("up to date, running ") + FW_VERSION + ", latest " + ver;
-  BearSSL::WiFiClientSecure c; c.setTrustAnchors(&roots); c.setX509Time(now); c.setBufferSizes(1024, 512); c.setTimeout(15000);
-  ESPhttpUpdate.rebootOnUpdate(true); ESPhttpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  BearSSL::WiFiClientSecure c; c.setTrustAnchors(&roots); c.setX509Time(now); c.setBufferSizes(16709, 512); c.setTimeout(20000);   // GitHub sends full 16 KB TLS records
+  ESPhttpUpdate.setClientTimeout(20000); ESPhttpUpdate.rebootOnUpdate(true); ESPhttpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   t_httpUpdate_return r = ESPhttpUpdate.update(c, String(UPDATE_BASE) + "latest.bin");
-  return String("update to ") + ver + " failed: " + ESPhttpUpdate.getLastErrorString();   // on success the box reboots
+  return String("update to ") + ver + " failed: " + ESPhttpUpdate.getLastErrorString() + " heap " + ESP.getFreeHeap();   // on success the box reboots
 #endif
 }
 
