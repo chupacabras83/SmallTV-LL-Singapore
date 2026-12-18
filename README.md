@@ -2,9 +2,16 @@
 
 Standalone prayer-time clock firmware for the **GeekMagic SmallTV-Ultra** (ESP8266, 240x240 ST7789). Once set up it runs by itself, with no PC or phone.
 
-![Display (earlier build)](images/display-earlier-build.jpg)
+![Main screen](images/screen-main.jpg)
 
-*Photo of an earlier build; later builds added flags, the azan screen and layout changes.*
+*Main screen (Singapore / MUIS). The Wi-Fi name and IP are blurred in this public copy.*
+
+![First-run setup screen](images/screen-setup.jpg)
+
+*First-run setup screen (an earlier build; newer builds use larger text).*
+
+## Automatic updates
+Every box checks `releases/version.txt` in this repo at start-up and every 6 hours. If the number is higher than its own, it downloads `releases/latest.bin` and installs it, then reboots. The download is over HTTPS, checked against pinned GitHub root certificates (never "insecure"), and the Wi-Fi network and speaker are remembered across the update. Check now: `http://<box-ip>/autoupdate`. To release: `./publish.sh <new version number> "what changed"` (maintainer).
 
 ## What it does
 - Big 7-segment clock with red seconds, Gregorian date, Hijri date (tabular calendar, can differ from local moon-sighting by a day).

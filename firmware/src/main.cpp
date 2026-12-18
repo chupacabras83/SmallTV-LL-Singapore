@@ -12,14 +12,24 @@
 #include <ESP8266WebServer.h>
 #include <ESP8266HTTPClient.h>
 #include <ESP8266HTTPUpdateServer.h>
+#include <ESP8266httpUpdate.h>
 #include <WiFiClientSecure.h>
 #include <DNSServer.h>
 #include <EEPROM.h>
 #include <ArduinoJson.h>
 #include <TFT_eSPI.h>
 #include <time.h>
-#include "secrets.h"      // Wi-Fi, speaker, bridge (copy secrets.example.h -> secrets.h)
+#ifdef PUBLIC_BUILD
+#include "secrets.example.h"   // public release: no built-in networks
+#else
+#include "secrets.h"      // Wi-Fi, speaker (copy secrets.example.h -> secrets.h)
+#endif
 
+#ifndef FW_VERSION
+#define FW_VERSION 30
+#endif
+//      // bump on every release; boxes update themselves when releases/version.txt on GitHub is higher
+#define UPDATE_BASE "https://raw.githubusercontent.com/chupacabras83/SmallTV-LL-Singapore/main/releases/"
 #define BL_PIN 5          // backlight, active LOW on SmallTV
 #define MUIS_URL "https://data.gov.sg/api/action/datastore_search?resource_id=d_a6a206cba471fe04b62dd886ef5eaf22&limit=1&fields=Date,Subuh,Syuruk,Zohor,Asar,Maghrib,Isyak&filters="
 #define DHUHA_AFTER_SYURUK 28     // minutes after sunrise when Dhuha begins (approximation, MUIS does not publish it)
@@ -68,8 +78,9 @@ static const char CT[] PROGMEM =
 "United States|Washington|2|0|EST5EDT,M3.2.0,M11.1.0|ISNA|BRWB--\n" "Canada|Ottawa|2|0|EST5EDT,M3.2.0,M11.1.0|ISNA|ZRWR--dR\n" "Australia|Canberra|3|0|AEST-10AEDT,M10.1.0,M4.1.0/3|MWL|SB----jWdW\n"
 "New Zealand|Wellington|3|0|NZST-12NZDT,M9.5.0,M4.1.0/3|MWL|SB----jWdR\n" "South Africa|Pretoria|3|0|SAST-2|MWL|HRGB--\n" "Nigeria|Abuja|3|0|WAT-1|MWL|VGWG--\n"
 "Kenya|Nairobi|3|0|EAT-3|MWL|HKRG--\n" "Senegal|Dakar|3|0|GMT0|MWL|VGYR--dG\n";
-struct Cfg { uint32_t magic; uint8_t ctry, method; char city[28]; char tz[44]; } cfg;     // stored at EEPROM offset 300 (separate from Store, nothing is wiped)
-#define CFG_MAGIC 0xC0FFEE02
+struct Cfg { uint32_t magic; uint8_t ctry, method; char city[28]; char tz[44]; char spk[16]; } cfg;     // stored at EEPROM offset 300 (separate from Store, nothing is wiped)
+#define CFG_MAGIC 0xC0FFEE03
+const char* spkIp() { return cfg.spk[0] ? cfg.spk : SPEAKER_IP; }   // speaker: saved via /speaker?ip=, else the build default
 static_assert(sizeof(Store) <= 300, "Store overlaps Cfg");
 struct Ct { char name[24], city[28], tz[44], abbr[8], flag[16]; uint8_t method, school; } ct;       // active country settings
 bool ctLine(int idx, char* out, size_t n) {
@@ -193,7 +204,7 @@ void jack(int x, int y, int w, int h) {
 }
 void crescent(int cx, int cy, int r, uint16_t col, uint16_t un) { tft.fillCircle(cx, cy, r, col); tft.fillCircle(cx + r / 2, cy, r - 1 - r / 6, un); }
 void drawFlag(const char* sp) {
-  const int X = 4, Y = 8, W = 50, H = 34; uint16_t c[4]; for (int i = 0; i < 4; i++) c[i] = fcol(sp[1 + i]);
+  const int X = 4, Y = 1, W = 50, H = 34; uint16_t c[4]; for (int i = 0; i < 4; i++) c[i] = fcol(sp[1 + i]);
   char p = sp[0]; uint16_t un = c[0];
   if (p == 'S') tft.fillRect(X, Y, W, H, c[0]);
   else if (p == 'h') { tft.fillRect(X, Y, W, H / 2, c[0]); tft.fillRect(X, Y + H / 2, W, H - H / 2, c[1]); }
@@ -229,7 +240,10 @@ void drawHeader(struct tm* t) {
   int mi = constrain(hm - 1, 0, 11);
   tft.fillRect(0, 0, 240, CLK_Y, C_BG);
   tft.setSwapBytes(true);
-  drawFlag(ct.flag); drawName(ct.abbr, 56, 1, 18, 64, C_CYAN);                    // country flag + governing body (MUIS for Singapore), same spot as before
+  drawFlag(ct.flag);                                                              // flag at the very top, country name spelled below it (max 50 px wide = old logo width)
+  { String cn = ct.name; cn.toUpperCase(); if (cn == "UNITED ARAB EMIRATES") cn = "UAE"; else if (cn == "UNITED KINGDOM") cn = "UK"; else if (cn == "UNITED STATES") cn = "USA";
+    drawName(cn, 4, 38, 11, 50, C_TXT); }
+  drawName(ct.abbr, 56, 1, 18, 64, C_CYAN);                    // country flag + governing body (MUIS for Singapore), same spot as before
   tft.fillRect(122, 1, 2, 17, C_TXT);                                           // separator | between MUIS and the Hijri date
   // right of the separator: Hijri date (month shortened with a dot only if it would hit the separator)
   String mon = HM[mi]; String h = String(hd) + " " + mon + " " + hy;
@@ -522,18 +536,17 @@ void drawStrip() {
   lastStrip = stripKey();
 }
 
-void drawSetupScreen() {
+void drawSetupScreen() {                                         // big, readable lines (drawName = fat 18pt font scaled to the line height)
   tft.fillScreen(C_BG);
-  drawNameC("WiFi setup", 120, 6, 24, C_YEL);
-  bstr("Can't find your saved", 120, 40, 2, TC_DATUM, C_TXT);
-  bstr("WiFi network", 120, 58, 2, TC_DATUM, C_TXT);
-  bstr("1. On your phone join WiFi:", 120, 90, 2, TC_DATUM, C_CYAN);
-  tft.fillRoundRect(10, 110, 220, 34, 6, C_GRN);
-  drawNameC("SmallTV-Setup", 120, 112, 22, C_TXT);
-  bstr("2. Open in your browser:", 120, 156, 2, TC_DATUM, C_CYAN);
-  tft.fillRoundRect(10, 176, 220, 34, 6, C_GRN);
-  drawNameC("192.168.4.1", 120, 178, 22, C_TXT);
-  bstr("(opens by itself on most phones)", 120, 218, 2, TC_DATUM, C_LIME);
+  drawNameC("WiFi setup", 120, 3, 26, C_YEL);
+  drawNameC("Can't find your WiFi", 120, 34, 22, C_TXT);
+  drawNameC("1. Join this WiFi:", 120, 66, 22, C_CYAN);
+  tft.fillRoundRect(8, 92, 224, 38, 7, C_GRN);
+  drawNameC("SmallTV-Setup", 120, 97, 28, C_TXT);
+  drawNameC("2. Then open:", 120, 138, 22, C_CYAN);
+  tft.fillRoundRect(8, 164, 224, 38, 7, C_GRN);
+  drawNameC("192.168.4.1", 120, 169, 28, C_TXT);
+  drawNameC("(opens by itself)", 120, 210, 20, C_LIME);
 }
 
 // ---- Wi-Fi ----
@@ -615,7 +628,7 @@ String jv(const String& s, const String& key, int from = 0) {
   return s.substring(i, j);
 }
 bool castOpen() {
-  IPAddress ip; ip.fromString(SPEAKER_IP);
+  IPAddress ip; ip.fromString(spkIp());
   if (ccl) { delete ccl; ccl = nullptr; }
   ccl = new BearSSL::WiFiClientSecure(); ccl->setInsecure(); ccl->setBufferSizes(4096, 1024); ccl->setTimeout(6000);
   if (!ccl->connect(ip, 8009)) { castLog = "connect failed"; delete ccl; ccl = nullptr; return false; }
@@ -689,6 +702,16 @@ int azanNow(time_t now) {
   for (int k = 0; k < 5; k++) { long d = sec - p[idx[k]] * 60L; if (d >= -120 && d <= 1200) return idx[k]; }
   return -1;
 }
+void softDigit(int x, int y, int w, int h, int t, int d, uint16_t fg) {   // rounded LED-style digit with visible gaps between segments
+  if (d < 0 || d > 9) return; uint8_t m = SEG7[d]; int hh = (h - t) / 2, r = t / 2, g = 2, bw = w - 2 * t - 2 * g;
+  if (m & 1)  tft.fillRoundRect(x + t + g, y, bw, t, r, fg);
+  if (m & 64) tft.fillRoundRect(x + t + g, y + hh, bw, t, r, fg);
+  if (m & 8)  tft.fillRoundRect(x + t + g, y + h - t, bw, t, r, fg);
+  if (m & 32) tft.fillRoundRect(x, y + g, t, hh + t - 2 * g, r, fg);
+  if (m & 2)  tft.fillRoundRect(x + w - t, y + g, t, hh + t - 2 * g, r, fg);
+  if (m & 16) tft.fillRoundRect(x, y + hh + g, t, h - hh - 2 * g, r, fg);
+  if (m & 4)  tft.fillRoundRect(x + w - t, y + hh + g, t, h - hh - 2 * g, r, fg);
+}
 void drawAzan(time_t now, int i, bool on, bool full) {
   if (full) {                                                  // static part: dark-green border, name box, cyan times with a white "to"
     tft.fillScreen(C_BG);
@@ -697,11 +720,11 @@ void drawAzan(time_t now, int i, bool on, bool full) {
     const int16_t* p = timesFor(now, 0); if (!p) return;
     static const int nxt[6] = {1, 2, 3, 4, 5, 0};
     const int16_t* q = (i == 5) ? timesFor(now, 1) : p; long a = p[i], b = (i == 5) ? (q ? q[0] : p[0]) : p[nxt[i]];
-    const int W = 47, H = 44, T = 14, G = 5, CW = 22;
+    const int W = 48, H = 46, T = 10, G = 6, CW = 16;
     for (int r = 0; r < 2; r++) {
-      String v = hhmm(r ? b : a); int y = r ? 170 : 94, x = 120 - (4 * W + CW + 4 * G) / 2;
+      String v = hhmm(r ? b : a); int y = r ? 168 : 92, x = 120 - (4 * W + CW + 4 * G) / 2;
       for (unsigned k = 0; k < v.length(); k++) {
-        if (v[k] == ':') { segColon(x, y, CW, H, T, C_CYAN, C_BG); x += CW + G; } else { segDigit(x, y, W, H, T, v[k] - '0', C_CYAN, C_BG); x += W + G; }
+        if (v[k] == ':') { tft.fillCircle(x + CW / 2, y + H / 3, 5, C_CYAN); tft.fillCircle(x + CW / 2, y + 2 * H / 3, 5, C_CYAN); x += CW + G; } else { softDigit(x, y, W, H, T, v[k] - '0', C_CYAN); x += W + G; }
       }
     }
     drawNameC("to", 120, 142, 24, C_TXT);
@@ -718,7 +741,7 @@ bool azanTick(time_t now) {                                   // true while the 
 }
 void castTick(time_t now, struct tm* t) {
   static uint32_t lastTry = 0; uint32_t ms = millis();
-  if (!strlen(SPEAKER_IP) || !WiFi.isConnected() || (lastTry && ms - lastTry < 15000)) return;
+  if (!strlen(spkIp()) || !WiFi.isConnected() || (lastTry && ms - lastTry < 15000)) return;
   if (st.castActive) {
     if ((uint32_t)now >= st.castStart + PLAY_SECONDS) { lastTry = ms ? ms : 1; if (castStop(st.origVol)) { st.castActive = 0; saveStore(); lastRadioFetch = 0; } }
     return;
@@ -737,11 +760,95 @@ void castTick(time_t now, struct tm* t) {
 }
 
 
+#ifndef SLIM
+static const char ROOT_ISRG[] PROGMEM = R"PEM(
+-----BEGIN CERTIFICATE-----
+MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
+TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh
+cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4
+WhcNMzUwNjA0MTEwNDM4WjBPMQswCQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJu
+ZXQgU2VjdXJpdHkgUmVzZWFyY2ggR3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBY
+MTCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBAK3oJHP0FDfzm54rVygc
+h77ct984kIxuPOZXoHj3dcKi/vVqbvYATyjb3miGbESTtrFj/RQSa78f0uoxmyF+
+0TM8ukj13Xnfs7j/EvEhmkvBioZxaUpmZmyPfjxwv60pIgbz5MDmgK7iS4+3mX6U
+A5/TR5d8mUgjU+g4rk8Kb4Mu0UlXjIB0ttov0DiNewNwIRt18jA8+o+u3dpjq+sW
+T8KOEUt+zwvo/7V3LvSye0rgTBIlDHCNAymg4VMk7BPZ7hm/ELNKjD+Jo2FR3qyH
+B5T0Y3HsLuJvW5iB4YlcNHlsdu87kGJ55tukmi8mxdAQ4Q7e2RCOFvu396j3x+UC
+B5iPNgiV5+I3lg02dZ77DnKxHZu8A/lJBdiB3QW0KtZB6awBdpUKD9jf1b0SHzUv
+KBds0pjBqAlkd25HN7rOrFleaJ1/ctaJxQZBKT5ZPt0m9STJEadao0xAH0ahmbWn
+OlFuhjuefXKnEgV4We0+UXgVCwOPjdAvBbI+e0ocS3MFEvzG6uBQE3xDk3SzynTn
+jh8BCNAw1FtxNrQHusEwMFxIt4I7mKZ9YIqioymCzLq9gwQbooMDQaHWBfEbwrbw
+qHyGO0aoSCqI3Haadr8faqU9GY/rOPNk3sgrDQoo//fb4hVC1CLQJ13hef4Y53CI
+rU7m2Ys6xt0nUW7/vGT1M0NPAgMBAAGjQjBAMA4GA1UdDwEB/wQEAwIBBjAPBgNV
+HRMBAf8EBTADAQH/MB0GA1UdDgQWBBR5tFnme7bl5AFzgAiIyBpY9umbbjANBgkq
+hkiG9w0BAQsFAAOCAgEAVR9YqbyyqFDQDLHYGmkgJykIrGF1XIpu+ILlaS/V9lZL
+ubhzEFnTIZd+50xx+7LSYK05qAvqFyFWhfFQDlnrzuBZ6brJFe+GnY+EgPbk6ZGQ
+3BebYhtF8GaV0nxvwuo77x/Py9auJ/GpsMiu/X1+mvoiBOv/2X/qkSsisRcOj/KK
+NFtY2PwByVS5uCbMiogziUwthDyC3+6WVwW6LLv3xLfHTjuCvjHIInNzktHCgKQ5
+ORAzI4JMPJ+GslWYHb4phowim57iaztXOoJwTdwJx4nLCgdNbOhdjsnvzqvHu7Ur
+TkXWStAmzOVyyghqpZXjFaH3pO3JLF+l+/+sKAIuvtd7u+Nxe5AW0wdeRlN8NwdC
+jNPElpzVmbUq4JUagEiuTDkHzsxHpFKVK7q4+63SM1N95R1NbdWhscdCb+ZAJzVc
+oyi3B43njTOQ5yOf+1CceWxG1bQVs5ZufpsMljq4Ui0/1lvh+wjChP4kqKOJ2qxq
+4RgqsahDYVvTH9w7jXbyLeiNdd8XM2w9U/t7y0Ff/9yi0GE44Za4rF2LN9d11TPA
+mRGunUHBcnWEvgJBQl9nJEiU0Zsnvgc/ubhPgXRR4Xq37Z0j4r7g1SgEEzwxA57d
+emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
+-----END CERTIFICATE-----
+)PEM";
+static const char ROOT_DIGI[] PROGMEM = R"PEM(
+-----BEGIN CERTIFICATE-----
+MIIDjjCCAnagAwIBAgIQAzrx5qcRqaC7KGSxHQn65TANBgkqhkiG9w0BAQsFADBh
+MQswCQYDVQQGEwJVUzEVMBMGA1UEChMMRGlnaUNlcnQgSW5jMRkwFwYDVQQLExB3
+d3cuZGlnaWNlcnQuY29tMSAwHgYDVQQDExdEaWdpQ2VydCBHbG9iYWwgUm9vdCBH
+MjAeFw0xMzA4MDExMjAwMDBaFw0zODAxMTUxMjAwMDBaMGExCzAJBgNVBAYTAlVT
+MRUwEwYDVQQKEwxEaWdpQ2VydCBJbmMxGTAXBgNVBAsTEHd3dy5kaWdpY2VydC5j
+b20xIDAeBgNVBAMTF0RpZ2lDZXJ0IEdsb2JhbCBSb290IEcyMIIBIjANBgkqhkiG
+9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuzfNNNx7a8myaJCtSnX/RrohCgiN9RlUyfuI
+2/Ou8jqJkTx65qsGGmvPrC3oXgkkRLpimn7Wo6h+4FR1IAWsULecYxpsMNzaHxmx
+1x7e/dfgy5SDN67sH0NO3Xss0r0upS/kqbitOtSZpLYl6ZtrAGCSYP9PIUkY92eQ
+q2EGnI/yuum06ZIya7XzV+hdG82MHauVBJVJ8zUtluNJbd134/tJS7SsVQepj5Wz
+tCO7TG1F8PapspUwtP1MVYwnSlcUfIKdzXOS0xZKBgyMUNGPHgm+F6HmIcr9g+UQ
+vIOlCsRnKPZzFBQ9RnbDhxSJITRNrw9FDKZJobq7nMWxM4MphQIDAQABo0IwQDAP
+BgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBhjAdBgNVHQ4EFgQUTiJUIBiV
+5uNu5g/6+rkS7QYXjzkwDQYJKoZIhvcNAQELBQADggEBAGBnKJRvDkhj6zHd6mcY
+1Yl9PMWLSn/pvtsrF9+wX3N3KjITOYFnQoQj8kVnNeyIv/iPsGEMNKSuIEyExtv4
+NeF22d+mQrvHRAiGfzZ0JFrabA0UWTW98kndth/Jsw1HKj2ZL7tcu7XUIOGZX1NG
+Fdtom/DzMNU+MeKNhJ7jitralj41E6Vf8PlwUHBHQRFXGU7Aj64GxJUTFy8bJZ91
+8rGOmaFvE7FBcf6IKshPECBV1/MUReXgRPTqh5Uykw7+U0b6LJ3/iyK5S9kJRaTe
+pLiaWN0bfVKfjllDiIGknibVb63dDcY3fe0Dkhvld1927jyNxF1WW6LZZm6zNTfl
+MrY=
+-----END CERTIFICATE-----
+)PEM";
+#endif
+String updMsg = "not checked yet";
+String autoUpdate() {                                           // GitHub release check; TLS is validated against pinned roots, never "insecure"
+#ifdef SLIM
+  return "slim build";
+#else
+  if (!WiFi.isConnected()) return "no wifi";
+  time_t now = time(nullptr); if (now < 1700000000) return "no time yet";
+  String pa = FPSTR(ROOT_ISRG), pb = FPSTR(ROOT_DIGI);
+  BearSSL::X509List roots; roots.append(pa.c_str()); roots.append(pb.c_str()); pa = ""; pb = "";
+  int ver = 0;
+  { BearSSL::WiFiClientSecure c; c.setTrustAnchors(&roots); c.setX509Time(now); c.setBufferSizes(1024, 512); c.setTimeout(10000);
+    HTTPClient http; http.useHTTP10(true); http.setTimeout(10000);
+    if (!http.begin(c, String(UPDATE_BASE) + "version.txt")) return "begin failed";
+    int code = http.GET();
+    if (code == 200) ver = http.getString().toInt();
+    http.end();
+    if (code != 200) { char e[80]; c.getLastSSLError(e, sizeof e); return String("version check http ") + code + " " + e; } }
+  if (ver <= FW_VERSION) return String("up to date, running ") + FW_VERSION + ", latest " + ver;
+  BearSSL::WiFiClientSecure c; c.setTrustAnchors(&roots); c.setX509Time(now); c.setBufferSizes(1024, 512); c.setTimeout(15000);
+  ESPhttpUpdate.rebootOnUpdate(true); ESPhttpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  t_httpUpdate_return r = ESPhttpUpdate.update(c, String(UPDATE_BASE) + "latest.bin");
+  return String("update to ") + ver + " failed: " + ESPhttpUpdate.getLastErrorString();   // on success the box reboots
+#endif
+}
+
 void setup() {
   pinMode(BL_PIN, OUTPUT); setBacklight(bright);
   tft.init(); tft.setRotation(0); tft.invertDisplay(invOn); tft.fillScreen(C_BG);
   drawNameC("Starting...", 120, 108, 24, C_TXT);
-  loadStore(); loadCfg(); ctLoad();
+  loadStore(); loadCfg(); if (!cfg.spk[0] && strlen(SPEAKER_IP)) { strlcpy(cfg.spk, SPEAKER_IP, sizeof cfg.spk); saveCfg(); } ctLoad();
 
   WiFi.persistent(false); WiFi.setAutoReconnect(true);
   WiFi.mode(WIFI_STA);
@@ -754,7 +861,7 @@ void setup() {
   web.on("/", []() { web.send(200, "text/plain", String("SmallTV custom fw. IP ") + WiFi.localIP().toString() + "\n/info  /country  /inv?on=0|1  /bl?v=0-100  /rot?r=0-3  /wifi  /update (OTA)\n"); });
   web.on("/info", []() {
     time_t now = time(nullptr); struct tm t; localtime_r(&now, &t); char b[32]; strftime(b, sizeof b, "%Y-%m-%d %H:%M:%S", &t);
-    String o = String("country ") + ct.name + " city " + ct.city + " method " + ct.method + " school " + ct.school + " tz " + ct.tz + "\ntime " + b + "\nssid " + WiFi.SSID() + " rssi " + WiFi.RSSI() + " ch " + WiFi.channel() + "\n";
+    String o = String("firmware ") + FW_VERSION + " update: " + updMsg + "\nspeaker " + spkIp() + "\ncountry " + ct.name + " city " + ct.city + " method " + ct.method + " school " + ct.school + " tz " + ct.tz + "\ntime " + b + "\nssid " + WiFi.SSID() + " rssi " + WiFi.RSSI() + " ch " + WiFi.channel() + "\n";
     for (int i = 0; i < 8; i++) if (st.days[i].key) { o += String(st.days[i].key) + ":"; for (int k = 0; k < 6; k++) o += " " + hhmm(st.days[i].p[k]); o += "\n"; }
     if (now > 1700000000) { Info I = computeInfo(now, &t); if (I.ok) { o += String("next ") + NAMES[I.nextIdx] + " " + hhmm(I.nextAbs) + " in " + I.secsLeft + "s\n"; o += I.curLine + "\n"; for (int i = 0; i < I.nEx; i++) o += I.ex[i] + "\n"; } }
     int hy, hm, hd; hijri(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, hy, hm, hd);
@@ -780,6 +887,8 @@ void setup() {
     }
   });
   web.on("/azan", []() { azanTestIdx = constrain(web.arg("i").toInt(), 0, 5); azanTestUntil = millis() + (web.hasArg("s") ? web.arg("s").toInt() : 60) * 1000UL; web.send(200, "text/plain", "azan screen test"); });
+  web.on("/autoupdate", []() { updMsg = autoUpdate(); web.send(200, "text/plain", updMsg + "\n"); });
+  web.on("/speaker", []() { if (web.hasArg("ip")) { strlcpy(cfg.spk, web.arg("ip").c_str(), sizeof cfg.spk); saveCfg(); } web.send(200, "text/plain", String("speaker ") + spkIp() + "\n"); });
   web.on("/cast/start", []() { int8_t ov = -1; float v = web.hasArg("v") ? web.arg("v").toInt() / 100.0f : 0.20f; bool ok = castStartRadio(v, &ov);
     if (ok) { st.castActive = 1; st.origVol = ov; st.castStart = (uint32_t)time(nullptr); saveStore(); }
     web.send(200, "text/plain", String(ok ? "started" : "failed") + " orig=" + ov + " " + castLog + "\n"); });
@@ -829,6 +938,10 @@ void loop() {
   lastSec = t.tm_sec;
 
   ensureDays(now, ms);
+  { static uint32_t nextSave = 0, nextUpd = 120000; // remember the network we joined (survives updating to a build without built-in networks)
+    if (WiFi.isConnected() && (int32_t)(ms - nextSave) >= 0) { nextSave = ms + 60000; String ss = WiFi.SSID(), pw = WiFi.psk();
+      if (ss.length() && (ss != st.ssid || pw != st.pass)) { strlcpy(st.ssid, ss.c_str(), sizeof st.ssid); strlcpy(st.pass, pw.c_str(), sizeof st.pass); saveStore(); } }
+    if (WiFi.isConnected() && !st.castActive && (int32_t)(ms - nextUpd) >= 0) { nextUpd = ms + 6UL * 3600 * 1000; updMsg = autoUpdate(); } }
   castTick(now, &t);
 
   if (t.tm_mday != lastDay) { drawHeader(&t); lastDay = t.tm_mday; }
