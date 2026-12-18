@@ -56,7 +56,7 @@ int bright = 85;          // %
 struct Day { int32_t key; int16_t p[6]; };
 struct Store { uint32_t magic; char ssid[33]; char pass[65]; Day days[8]; uint8_t castActive; int8_t origVol; uint32_t castStart; int32_t lastTrig; } st;
 #define MAGIC 0x57A11004
-void loadStore() { EEPROM.begin(512); EEPROM.get(0, st); if (st.magic != MAGIC) { memset(&st, 0, sizeof st); st.magic = MAGIC; } }
+void loadStore() { EEPROM.begin(1024); EEPROM.get(0, st); if (st.magic != MAGIC) { memset(&st, 0, sizeof st); st.magic = MAGIC; } }
 void saveStore() { EEPROM.put(0, st); EEPROM.commit(); }
 
 // ---- country / calculation method. Singapore uses the official MUIS data; every other country uses the Aladhan API ----
@@ -79,14 +79,17 @@ static const char CT[] PROGMEM =
 "United States|Washington|2|0|EST5EDT,M3.2.0,M11.1.0|ISNA|BRWB--|S\n" "Canada|Ottawa|2|0|EST5EDT,M3.2.0,M11.1.0|ISNA|ZRWR--dR|S\n" "Australia|Canberra|3|0|AEST-10AEDT,M10.1.0,M4.1.0/3|MWL|SB----jWdW|S\n"
 "New Zealand|Wellington|3|0|NZST-12NZDT,M9.5.0,M4.1.0/3|MWL|SB----jWdR|S\n" "South Africa|Pretoria|3|0|SAST-2|MWL|HRGB--|S\n" "Nigeria|Abuja|3|0|WAT-1|MWL|VGWG--|M\n"
 "Kenya|Nairobi|3|0|EAT-3|MWL|HKRG--|S\n" "Senegal|Dakar|3|0|GMT0|MWL|VGYR--dG|M\n";
-struct Cfg { uint32_t magic; uint8_t ctry, method; char city[28]; char tz[44]; struct SpkCfg { char ip[16]; uint8_t on, act; int8_t vol; } sp[4]; uint32_t lastUpd; uint8_t jum; char prof; } cfg;     // stored at EEPROM offset 300 (separate from Store, nothing is wiped)
+struct Cfg { uint32_t magic; uint8_t ctry, method; char city[28]; char tz[44]; struct OldSpk { char ip[16]; uint8_t on, act; int8_t vol; } sp[4]; uint32_t lastUpd; uint8_t jum; char prof; } cfg;     // stored at EEPROM offset 300 (separate from Store, nothing is wiped)
 #define CFG_MAGIC 0xC0FFEE04
 // ---- speakers: up to 4 Cast speakers, found by mDNS on the same Wi-Fi. Azan plays on every enabled one ----
-char spkName[4][26]; bool spkVideo[4];                           // RAM only, filled by discovery
-const char* spkIp() { for (int k = 0; k < 4; k++) if (cfg.sp[k].ip[0] && cfg.sp[k].on) return cfg.sp[k].ip; return SPEAKER_IP; }   // first enabled speaker (manual /cast/* tests)
+#define SPK_MAX 24                                                // speakers remembered (flash/heap/time make truly unlimited impractical)
+struct SpkCfg { char ip[16]; uint8_t on, act; int8_t vol; };
+SpkCfg spx[SPK_MAX]; uint32_t spxMagic;                           // own EEPROM block at 512, so the main settings keep their layout
+char spkName[SPK_MAX][26]; bool spkVideo[SPK_MAX];                           // RAM only, filled by discovery
+const char* spkIp() { for (int k = 0; k < SPK_MAX; k++) if (spx[k].ip[0] && spx[k].on) return spx[k].ip; return SPEAKER_IP; }   // first enabled speaker (manual /cast/* tests)
 int jumOff() { return (cfg.jum >= 1 && cfg.jum <= 120) ? cfg.jum : 30; }   // Friday prayer: minutes after Zohor (not Singapore)
-int spkFind(const char* ip) { for (int k = 0; k < 4; k++) if (!strcmp(cfg.sp[k].ip, ip)) return k; return -1; }
-bool anySpk() { for (int k = 0; k < 4; k++) if (cfg.sp[k].ip[0] && cfg.sp[k].on) return true; return strlen(SPEAKER_IP) > 0; }
+int spkFind(const char* ip) { for (int k = 0; k < SPK_MAX; k++) if (!strcmp(spx[k].ip, ip)) return k; return -1; }
+bool anySpk() { for (int k = 0; k < SPK_MAX; k++) if (spx[k].ip[0] && spx[k].on) return true; return strlen(SPEAKER_IP) > 0; }
 static_assert(sizeof(Store) <= 300, "Store overlaps Cfg");
 struct Ct { char name[24], city[28], tz[44], abbr[8], flag[16]; uint8_t method, school; char prof; } ct;       // active country settings
 char profile() { return (cfg.prof == 'S' || cfg.prof == 'H' || cfg.prof == 'M' || cfg.prof == 'J') ? cfg.prof : ct.prof; }
@@ -96,8 +99,12 @@ bool ctLine(int idx, char* out, size_t n) {
   size_t k = 0; char c; while ((c = pgm_read_byte(p++)) && c != '\n' && k + 1 < n) out[k++] = c;
   out[k] = 0; return k > 0;
 }
-void loadCfg() { EEPROM.get(300, cfg); if (cfg.magic != CFG_MAGIC) { memset(&cfg, 0, sizeof cfg); cfg.magic = CFG_MAGIC; cfg.method = 255; } }
-void saveCfg() { EEPROM.put(300, cfg); EEPROM.commit(); }
+void loadCfg() { EEPROM.get(300, cfg); if (cfg.magic != CFG_MAGIC) { memset(&cfg, 0, sizeof cfg); cfg.magic = CFG_MAGIC; cfg.method = 255; }
+  EEPROM.get(512, spxMagic);
+  if (spxMagic == 0x5EA4E001) EEPROM.get(516, spx);
+  else { memset(spx, 0, sizeof spx); for (int k = 0; k < 4; k++) { memcpy(spx[k].ip, cfg.sp[k].ip, 16); spx[k].on = cfg.sp[k].on; spx[k].vol = cfg.sp[k].vol; } }   // migrate the old 4-speaker list
+}
+void saveCfg() { spxMagic = 0x5EA4E001; EEPROM.put(300, cfg); EEPROM.put(512, spxMagic); EEPROM.put(516, spx); EEPROM.commit(); }
 void ctLoad() {
   char ln[128]; if (!ctLine(cfg.ctry, ln, sizeof ln)) { cfg.ctry = 0; ctLine(0, ln, sizeof ln); }
   char* f[8]; int nf = 0; f[nf++] = ln; for (char* q = ln; *q && nf < 8; q++) if (*q == '|') { *q = 0; f[nf++] = q + 1; }
@@ -790,9 +797,9 @@ void castTick(time_t now, struct tm* t) {
   if (st.castActive) {
     if ((uint32_t)now >= st.castStart + PLAY_SECONDS) {                  // stop + restore volume on every speaker that is playing
       lastTry = ms ? ms : 1; bool left = false;
-      for (int k = 0; k < 4; k++) if (cfg.sp[k].act) { castTarget = cfg.sp[k].ip; if (castStop(cfg.sp[k].vol)) cfg.sp[k].act = 0; else left = true; }
+      for (int k = 0; k < SPK_MAX; k++) if (spx[k].act) { castTarget = spx[k].ip; if (castStop(spx[k].vol)) spx[k].act = 0; else left = true; }
       castTarget = nullptr;
-      if ((uint32_t)now > st.castStart + PLAY_SECONDS + 300) { left = false; for (int k = 0; k < 4; k++) cfg.sp[k].act = 0; }   // give up on an unreachable speaker
+      if ((uint32_t)now > st.castStart + PLAY_SECONDS + 300) { left = false; for (int k = 0; k < SPK_MAX; k++) spx[k].act = 0; }   // give up on an unreachable speaker
       saveCfg();
       if (!left) { st.castActive = 0; saveStore(); }
     }
@@ -805,9 +812,9 @@ void castTick(time_t now, struct tm* t) {
     int i = idx[k]; long ev = p[i] * 60L; int key = dayKey(t) * 10 + i;
     if (nowSec >= ev && nowSec < ev + 120 && st.lastTrig != key) {
       lastTry = ms ? ms : 1; bool any = false;
-      for (int q = 0; q < 4; q++) if (cfg.sp[q].ip[0] && cfg.sp[q].on) {  // every enabled speaker
-        castTarget = cfg.sp[q].ip; int8_t ov = -1; bool ok = castStartRadio(PRAYER_VOL[i], &ov);
-        cfg.sp[q].act = ok; cfg.sp[q].vol = ov; any |= ok;
+      for (int q = 0; q < SPK_MAX; q++) if (spx[q].ip[0] && spx[q].on) {  // every enabled speaker
+        castTarget = spx[q].ip; int8_t ov = -1; bool ok = castStartRadio(PRAYER_VOL[i], &ov);
+        spx[q].act = ok; spx[q].vol = ov; any |= ok;
       }
       castTarget = nullptr; saveCfg();
       if (any) { st.lastTrig = key; st.castActive = 1; st.castStart = (uint32_t)now; saveStore(); }
@@ -905,7 +912,7 @@ String autoUpdate() {                                           // GitHub releas
 #endif
 }
 
-String speakerSummary() { String o; for (int k = 0; k < 4; k++) if (cfg.sp[k].ip[0]) o += String(cfg.sp[k].ip) + (cfg.sp[k].on ? "=on " : "=off "); return o.length() ? o : "none"; }
+String speakerSummary() { String o; for (int k = 0; k < SPK_MAX; k++) if (spx[k].ip[0]) o += String(spx[k].ip) + (spx[k].on ? "=on " : "=off "); return o.length() ? o : "none"; }
 String txtVal(const char* t, const char* key) {                  // TXT items arrive as "k=v;k=v;..."
   String o; if (!t) return o; size_t kl = strlen(key); const char* p = t;
   while (*p) { if (!strncmp(p, key, kl) && p[kl] == '=') { const char* e = strchr(p + kl + 1, ';'); o = e ? String(p + kl + 1).substring(0, e - (p + kl + 1)) : String(p + kl + 1); return o; }
@@ -920,17 +927,17 @@ void discoverSpk() {
     String ip = MDNS.answerIP4Address(castQ, i, 0).toString(); const char* t = MDNS.answerTxts(castQ, i);
     long ca = txtVal(t, "ca").toInt(); bool audio = (ca & 4) && !(ca & 1);        // audio output and no video output = a speaker (video devices are never enrolled automatically)
     int k = spkFind(ip.c_str());
-    if (k < 0) { for (int q = 0; q < 4; q++) if (!cfg.sp[q].ip[0]) { k = q; break; } if (k < 0) continue;
-      strlcpy(cfg.sp[k].ip, ip.c_str(), 16); cfg.sp[k].on = audio ? 1 : 0; cfg.sp[k].act = 0; cfg.sp[k].vol = -1; changed = true; }
+    if (k < 0) { for (int q = 0; q < SPK_MAX; q++) if (!spx[q].ip[0]) { k = q; break; } if (k < 0) continue;
+      strlcpy(spx[k].ip, ip.c_str(), 16); spx[k].on = audio ? 1 : 0; spx[k].act = 0; spx[k].vol = -1; changed = true; }
     String fn = txtVal(t, "fn"); if (fn.length()) strlcpy(spkName[k], fn.c_str(), sizeof spkName[k]); spkVideo[k] = !audio;
   }
   if (changed) saveCfg();
 }
 String speakersPage() {
   String h = F("<html><head><meta name=viewport content='width=device-width'></head><body style='font-family:sans-serif;font-size:17px'><h3>Cast speakers on this Wi-Fi</h3><p>The azan plays on every speaker switched ON. New audio speakers are enrolled automatically; video devices are listed but stay OFF unless you switch them on.<p>");
-  for (int k = 0; k < 4; k++) if (cfg.sp[k].ip[0]) {
-    h += String("<p><b>") + (spkName[k][0] ? spkName[k] : "(saved, not seen yet)") + "</b> " + cfg.sp[k].ip + (spkVideo[k] ? " [video device]" : "") + " : " + (cfg.sp[k].on ? "ON" : "OFF")
-       + " <a href='/speakers?ip=" + cfg.sp[k].ip + "&on=" + (cfg.sp[k].on ? "0" : "1") + "'>switch " + (cfg.sp[k].on ? "off" : "on") + "</a> | <a href='/speakers?ip=" + cfg.sp[k].ip + "&del=1'>forget</a>";
+  for (int k = 0; k < SPK_MAX; k++) if (spx[k].ip[0]) {
+    h += String("<p><b>") + (spkName[k][0] ? spkName[k] : "(saved, not seen yet)") + "</b> " + spx[k].ip + (spkVideo[k] ? " [video device]" : "") + " : " + (spx[k].on ? "ON" : "OFF")
+       + " <a href='/speakers?ip=" + spx[k].ip + "&on=" + (spx[k].on ? "0" : "1") + "'>switch " + (spx[k].on ? "off" : "on") + "</a> | <a href='/speakers?ip=" + spx[k].ip + "&del=1'>forget</a>";
   }
   h += F("<p><a href='/speakers?scan=1'>Scan again</a><p>Add by IP: <form action=/speakers><input name=add><button>Add</button></form></body></html>");
   return h;
@@ -939,7 +946,7 @@ void setup() {
   pinMode(BL_PIN, OUTPUT); setBacklight(bright);
   tft.init(); tft.setRotation(0); tft.invertDisplay(invOn); tft.fillScreen(C_BG);
   drawNameC("Starting...", 120, 108, 24, C_TXT);
-  loadStore(); loadCfg(); if (strlen(SPEAKER_IP) && spkFind(SPEAKER_IP) < 0) { for (int k = 0; k < 4; k++) if (!cfg.sp[k].ip[0]) { strlcpy(cfg.sp[k].ip, SPEAKER_IP, 16); cfg.sp[k].on = 1; saveCfg(); break; } } ctLoad();
+  loadStore(); loadCfg(); if (strlen(SPEAKER_IP) && spkFind(SPEAKER_IP) < 0) { for (int k = 0; k < SPK_MAX; k++) if (!spx[k].ip[0]) { strlcpy(spx[k].ip, SPEAKER_IP, 16); spx[k].on = 1; saveCfg(); break; } } ctLoad();
 
   WiFi.persistent(false); WiFi.setAutoReconnect(true);
   WiFi.mode(WIFI_STA);
@@ -981,8 +988,8 @@ void setup() {
   web.on("/autoupdate", []() { cfg.lastUpd = 0; updMsg = autoUpdate(); web.send(200, "text/plain", updMsg + "\n"); });
   web.on("/speakers", []() {
     if (web.hasArg("scan")) discoverSpk();
-    if (web.hasArg("add")) { String ip = web.arg("add"); IPAddress t; if (t.fromString(ip) && spkFind(ip.c_str()) < 0) for (int q = 0; q < 4; q++) if (!cfg.sp[q].ip[0]) { strlcpy(cfg.sp[q].ip, ip.c_str(), 16); cfg.sp[q].on = 1; cfg.sp[q].vol = -1; saveCfg(); break; } }
-    if (web.hasArg("ip")) { int k = spkFind(web.arg("ip").c_str()); if (k >= 0) { if (web.hasArg("del")) { memset(&cfg.sp[k], 0, sizeof cfg.sp[k]); spkName[k][0] = 0; spkVideo[k] = false; } else if (web.hasArg("on")) cfg.sp[k].on = web.arg("on") == "1"; saveCfg(); } }
+    if (web.hasArg("add")) { String ip = web.arg("add"); IPAddress t; if (t.fromString(ip) && spkFind(ip.c_str()) < 0) for (int q = 0; q < SPK_MAX; q++) if (!spx[q].ip[0]) { strlcpy(spx[q].ip, ip.c_str(), 16); spx[q].on = 1; spx[q].vol = -1; saveCfg(); break; } }
+    if (web.hasArg("ip")) { int k = spkFind(web.arg("ip").c_str()); if (k >= 0) { if (web.hasArg("del")) { memset(&spx[k], 0, sizeof spx[k]); spkName[k][0] = 0; spkVideo[k] = false; } else if (web.hasArg("on")) spx[k].on = web.arg("on") == "1"; saveCfg(); } }
     web.send(200, "text/html", speakersPage());
   });
   web.on("/cast/start", []() { int8_t ov = -1; float v = web.hasArg("v") ? web.arg("v").toInt() / 100.0f : 0.20f; bool ok = castStartRadio(v, &ov);
