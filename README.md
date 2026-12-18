@@ -4,7 +4,7 @@ Standalone prayer-time clock firmware for the **GeekMagic SmallTV-Ultra** (ESP82
 
 ![Main screen](images/screen-main.jpg)
 
-*Main screen (Singapore / MUIS). The Wi-Fi name and IP are blurred in this public copy.*
+*Main screen in Singapore mode: flag with the country name under it, MUIS and the Hijri date, clock, current prayer, rolling green box, Wi-Fi box. The Wi-Fi name and IP are blurred in this public copy.*
 
 ![First-run setup screen](images/screen-setup.jpg)
 
