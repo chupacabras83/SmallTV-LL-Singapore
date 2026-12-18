@@ -27,11 +27,18 @@ The box cannot give a speaker your Wi-Fi name and password: a speaker must alrea
 ## Automatic updates
 Every box checks `releases/version.txt` in this repo at start-up and every 6 hours. If the number is higher than its own, it downloads `releases/latest.bin` and installs it, then reboots. The download is over HTTPS, checked against pinned GitHub root certificates (never "insecure"), and the Wi-Fi network and speaker are remembered across the update. Check now: `http://<box-ip>/autoupdate`. To release: `./publish.sh <new version number> "what changed"` (maintainer).
 
+## What each row of the screen means
+From top to bottom:
+1. **Header:** the country flag with its name under it, the governing Islamic body (MUIS for Singapore), the Hijri date, and the Gregorian date in yellow.
+2. **Big clock:** hours and minutes in white, seconds in red.
+3. **Brown box = the CURRENT prayer period:** its name and the time it runs *from* and *to* (for example `ISYAK 20:19-05:36`). The end time is the minute before the next period starts.
+4. **Green box = the NEXT prayer and all the other prayer times coming up.** It rolls every 5 seconds in one full cycle and never goes back and forth. It starts with the **next prayer** (its name, its time, and a live countdown in brackets, hours:minutes:seconds, turning red in the last 2 minutes). It then shows each following period in time order with its from-to range (for example Subuh > Syuruk > Dhuha > Zohor > Asar > Maghrib > Witr > Tahajjud), and starts again from the next prayer.
+5. **Blue box:** the Wi-Fi network name and band, the box's IP address and port, and a solid signal-strength fan.
+
+During azan the whole screen changes to the azan screen (see below).
+
 ## What it does
 - Big 7-segment clock with red seconds, Gregorian date, Hijri date (tabular calendar, can differ from local moon-sighting by a day).
-- Top-left: the **flag** of the selected country, and next to it the abbreviation of its governing Islamic body (MUIS for Singapore).
-- **Brown box:** the current prayer period and its range. **Green box:** rolls every 5 s between the next prayer (with countdown) and the other periods (Syuruk, Dhuha, Witr, Tahajjud...), Shafi’i definitions.
-- **Blue box:** Wi-Fi name, band, IP:port and a signal fan.
 - **Azan screen:** at prayer time the whole screen switches to a dark-green-bordered display: the prayer name blinking in white inside a yellow box, then the start time, "to", and the end time in cyan. Try it any time: `http://<box-ip>/azan?i=3&s=60` (0 Subuh, 2 Zohor, 3 Asar, 4 Maghrib, 5 Isyak).
 - Optional: starts a radio stream on a Google Cast speaker at prayer time (per-prayer volume), then stops and restores the volume (`SPEAKER_IP` in `secrets.h`).
 - Over-the-air updates at `http://<box-ip>/update`.

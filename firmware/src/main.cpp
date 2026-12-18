@@ -169,7 +169,8 @@ void segColon(int x, int y, int w, int h, int t, uint16_t fg, uint16_t bg) {
   tft.fillRect(x + (w - t) / 2, y + 2 * h / 3 - t / 2, t, t, fg);
 }
 struct SegDim { int w, t, g, cw, dw; };
-SegDim sdim(int h) { SegDim d; d.w = h * 2 / 5; d.t = h / 6 < 2 ? 2 : h / 6; d.g = 2; d.cw = d.t + 2; d.dw = d.w - 1; return d; }
+bool segTight = false;                                                            // narrower digits (countdown with seconds)
+SegDim sdim(int h) { SegDim d; d.w = h * 2 / 5; d.t = h / 6 < 2 ? 2 : h / 6; d.g = 2; d.cw = d.t + 2; d.dw = d.w - 1; if (segTight) { d.w = h / 3; d.g = 1; d.dw = d.w - 1; } return d; }
 int segStrW(const String& t, int h) { SegDim d = sdim(h); int w = 0; for (unsigned i = 0; i < t.length(); i++) { char c = t[i]; w += (c == ':' ? d.cw : c == '-' ? d.dw : d.w) + d.g; } return w - d.g; }
 void drawSegStr(const String& t, int x, int y, int h, uint16_t fg, uint16_t bg) {
   SegDim d = sdim(h);
@@ -451,13 +452,29 @@ void drawBoxA(const String& label, const String& name, const String& rg) {
   iconMoon(17, A_Y + 19, C_GOLD, C_BRN);
   drawNameRange(A_Y, 38, 32, name, rg, C_GOLD, C_BRN);                               // no label: name + range fill the box
 }
+void paren(int x, int y, int h, bool left, uint16_t c) {                           // soft bracket, 6 px wide, 2 px thick
+  static const int xs[5] = {4, 1, 0, 1, 4}; int ys[5] = {0, h / 4, h / 2, 3 * h / 4, h - 1};
+  for (int k = 0; k < 4; k++) for (int d = 0; d < 2; d++) {
+    int xa = left ? x + xs[k] + d : x + 5 - xs[k] - d, xb = left ? x + xs[k + 1] + d : x + 5 - xs[k + 1] - d;
+    tft.drawLine(xa, y + ys[k], xb, y + ys[k + 1], c);
+  }
+}
+int cdX() { segTight = true; int w = segStrW("00:00:00", RANGE_H); segTight = false; return 228 - (w + 2 * 8); }                // left edge of the "( hh:mm )" countdown
 void drawBoxB(bool isNext, const String& nm, const String& value, const String& label) {
   panel(B_Y, 38, C_GF, C_GFB);                                                          // no icon, no labels in the green box
   if (!isNext) { drawNameRange(B_Y, 38, 12, nm, value, C_TXT, C_GF); return; }
-  int vx = 170 - segStrW(value, RANGE_H);                                                // time just left of the countdown pill
+  int vx = cdX() - 10 - segStrW(value, RANGE_H);                                         // prayer time, then the countdown at the right
   drawSegStr(value, vx, B_Y + (38 - RANGE_H) / 2, RANGE_H, C_TXT, C_GF);
   drawName(nm, 12, B_Y + (38 - NAME_H) / 2, NAME_H, vx - 12 - 8, C_TXT);
 }
+int buildSeq(const Info& I, String* seq) {                          // periods that follow the next prayer, in time order, wrapping round
+  String nx = NAMES[I.nextIdx]; int ns = 0, p = -1;
+  for (int i = 0; i < I.nEx; i++) if (I.ex[i].substring(0, I.ex[i].indexOf(' ')) == nx) p = i;
+  if (p >= 0) { for (int k = 1; k < I.nEx; k++) seq[ns++] = I.ex[(p + k) % I.nEx]; }
+  else for (int i = 0; i < I.nEx; i++) seq[ns++] = I.ex[i];
+  return ns;
+}
+String cdKey;
 void drawNext(time_t now, struct tm* t, bool force) {
   if (force) { tft.fillRect(0, A_Y - 2, 240, 94, C_BG); boxAKey = rowAKey = rowCKey = "\x01"; }
   Info I = computeInfo(now, t);
@@ -471,26 +488,28 @@ void drawNext(time_t now, struct tm* t, bool force) {
     drawBoxA("CURRENT PRAYER:", nm, rg);
     boxAKey = I.curLine;
   }
-  // GREEN box: rolls every 5 s: NEXT prayer, other period, NEXT prayer, other period ...
-  String nxName = NAMES[I.nextIdx];
-  String others[9]; int no = 0;
-  for (int i = 0; i < I.nEx; i++) { int sp = I.ex[i].indexOf(' '); if (I.ex[i].substring(0, sp) != nxName) others[no++] = I.ex[i]; }
-  long slot = millis() / 5000;
-  bool showNext = (no == 0) || (slot % 2 == 0);
-  String keyB;
-  if (showNext) keyB = "N" + String(I.nextIdx) + "_" + I.nextAbs;
-  else { int k = (int)((slot / 2) % no); keyB = "O" + others[k]; }
+  // GREEN box: one full cycle, 5 s each: NEXT prayer (with countdown), then every following period in time order, wrapping round; never back-and-forth
+  String nxName = NAMES[I.nextIdx]; String seq[9]; int ns = buildSeq(I, seq);
+  int pos = (int)((millis() / 5000) % (ns + 1));
+  bool showNext = (pos == 0);
+  String keyB = showNext ? "N" + String(I.nextIdx) + "_" + I.nextAbs : "O" + seq[pos - 1];
   if (keyB != rowAKey) {
     if (showNext) { String nm = nxName; nm.toUpperCase(); drawBoxB(true, nm, hhmm(I.nextAbs), "NEXT PRAYER:"); }
-    else { String o = others[(int)((slot / 2) % no)]; int sp = o.indexOf(' '); String nm = o.substring(0, sp); nm.toUpperCase(); drawBoxB(false, nm, o.substring(sp + 1), "OTHER PRAYERS:"); }
-    rowAKey = keyB;
+    else { String o = seq[pos - 1]; int sp = o.indexOf(' '); String nm = o.substring(0, sp); nm.toUpperCase(); drawBoxB(false, nm, o.substring(sp + 1), "OTHER PRAYERS:"); }
+    rowAKey = keyB; cdKey = "";                                                         // box was repainted: countdown must be drawn again
   }
-  if (showNext) {
+  if (showNext) {                                                                     // countdown "(hh:mm:ss)", same height as the prayer time
     long sl = I.secsLeft; if (sl < 0) sl = 0;
-    char cd[10]; snprintf(cd, sizeof cd, "%02ld:%02ld:%02ld", sl / 3600, (sl / 60) % 60, sl % 60);
-    tft.fillRoundRect(174, B_Y + 11, 54, 16, 5, sl <= 120 ? 0xC000 : C_PILL);       // pill turns red in the last 2 minutes
-    tft.setTextColor(C_TXT); tft.setTextDatum(MC_DATUM);
-    tft.drawString(cd, 201, B_Y + 19, 1); tft.drawString(cd, 202, B_Y + 19, 1);
+    char cd[12]; snprintf(cd, sizeof cd, "%02ld:%02ld:%02ld", sl / 3600, (sl / 60) % 60, sl % 60);
+    bool red = sl <= 120; String key = keyB + (red ? "r" : "n");
+    uint16_t col = red ? C_REDB : C_TXT; int x = cdX(), y = B_Y + (38 - RANGE_H) / 2;
+    segTight = true; int cw = segStrW(cd, RANGE_H);
+    if (key != cdKey) {                                                                // first draw / box repainted / colour change: brackets too
+      cdKey = key; tft.fillRect(x - 2, B_Y + 4, 232 - (x - 2) - 2, 30, C_GF);
+      paren(x, y, RANGE_H, true, col); paren(x + 8 + cw + 2, y, RANGE_H, false, col);
+    }
+    drawSegStr(cd, x + 8, y, RANGE_H, col, C_GF);                                      // digits repaint themselves every second
+    segTight = false;
   }
 }
 
@@ -919,7 +938,7 @@ void setup() {
     time_t now = time(nullptr); struct tm t; localtime_r(&now, &t); char b[32]; strftime(b, sizeof b, "%Y-%m-%d %H:%M:%S", &t);
     String o = String("firmware ") + FW_VERSION + " update: " + updMsg + "\nspeakers " + speakerSummary() + "\ncountry " + ct.name + " city " + ct.city + " method " + ct.method + " school " + ct.school + " tz " + ct.tz + "\ntime " + b + "\nssid " + WiFi.SSID() + " rssi " + WiFi.RSSI() + " ch " + WiFi.channel() + "\n";
     for (int i = 0; i < 8; i++) if (st.days[i].key) { o += String(st.days[i].key) + ":"; for (int k = 0; k < 6; k++) o += " " + hhmm(st.days[i].p[k]); o += "\n"; }
-    if (now > 1700000000) { Info I = computeInfo(now, &t); if (I.ok) { o += String("next ") + NAMES[I.nextIdx] + " " + hhmm(I.nextAbs) + " in " + I.secsLeft + "s\n"; o += I.curLine + "\n"; for (int i = 0; i < I.nEx; i++) o += I.ex[i] + "\n"; } }
+    if (now > 1700000000) { Info I = computeInfo(now, &t); if (I.ok) { o += String("next ") + NAMES[I.nextIdx] + " " + hhmm(I.nextAbs) + " in " + I.secsLeft + "s\n"; o += I.curLine + "\n"; String sq[9]; int ns = buildSeq(I, sq); o += String("cycle: ") + NAMES[I.nextIdx] + " (next)"; for (int i = 0; i < ns; i++) o += " > " + sq[i].substring(0, sq[i].indexOf(' ')); o += "\n"; } }
     int hy, hm, hd; hijri(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, hy, hm, hd);
     o += String("hijri ") + hd + " " + HM[constrain(hm - 1, 0, 11)] + " " + hy + "\n";
     o += "w2 hijri " + String(tft.textWidth(String("Thu, ") + hd + " " + HM[constrain(hm - 1, 0, 11)] + " " + hy, 2)) + "\n";
