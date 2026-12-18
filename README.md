@@ -32,10 +32,30 @@ From top to bottom:
 1. **Header:** the country flag with its name under it, the governing Islamic body (MUIS for Singapore), the Hijri date, and the Gregorian date in yellow.
 2. **Big clock:** hours and minutes in white, seconds in red.
 3. **Brown box = the CURRENT prayer period:** its name and the time it runs *from* and *to* (for example `ISYAK 20:19-05:36`). The end time is the minute before the next period starts.
-4. **Green box = the NEXT prayer and all the other prayer times coming up.** It rolls every 5 seconds in one full cycle and never goes back and forth. It starts with the **next prayer** (its name, its time, and a live countdown in brackets, hours:minutes:seconds, turning red in the last 2 minutes). It then shows each following period in time order with its from-to range (for example Subuh > Syuruk > Dhuha > Zohor > Asar > Maghrib > Witr > Tahajjud), and starts again from the next prayer.
+4. **Green box = the NEXT prayer and all the other prayer times coming up.** It rolls every 5 seconds in one full cycle and never goes back and forth. It starts with the **next prayer** (its name, its time, and a live countdown in brackets, hours:minutes:seconds, turning red in the last 2 minutes). It then shows each following period in time order with its from-to range (Subuh > Syuruk > Dhuha > Qabliyah Zohor > Zohor > Ba'diyah Zohor > Asar > Maghrib > Ba'diyah Maghrib > Isyak > Ba'diyah Isyak > Witr > Tahajjud > Qabliyah Subuh, for the default set below), and starts again from the next prayer.
 5. **Blue box:** the Wi-Fi network name and band, the box's IP address and port, and a solid signal-strength fan.
 
 During azan the whole screen changes to the azan screen (see below).
+
+## Sunnah prayers and Friday prayer in the green box
+The green box cycle now includes the sunnah prayers (rawatib, "qabliyah" = before the fard prayer, "ba'diyah" = after it) and, on Fridays, the Friday prayer. A two-word name is split over two lines, one word above the other, stretched to the full width before the time. Each sunnah item shows the whole time window of its related prayer (it is prayed within that prayer's time).
+
+Which set is shown depends on the country's school of thought (change it at `/country`, field "Sunnah prayer set"):
+
+| Set | Used for | Shown | Rakaat (as given by the sources) |
+|---|---|---|---|
+| **S** Shafi'i / Hanbali | most countries, incl. Singapore, Malaysia, Indonesia, Saudi Arabia, Gulf, Egypt, East Africa, Europe, Americas | Qabliyah Subuh, Qabliyah Zohor, Ba'diyah Zohor, Ba'diyah Maghrib, Ba'diyah Isyak | 10 emphasised: 2 before Subuh, 2 before + 2 after Zohor, 2 after Maghrib, 2 after Isyak |
+| **H** Hanafi | Pakistan, India, Bangladesh, Afghanistan, Turkey, Kazakhstan, Uzbekistan, Russia | same names as S | 12 emphasised: as S but **4** before Zohor |
+| **M** Maliki | Morocco, Algeria, Tunisia, Libya, Sudan, Nigeria, Senegal | Qabliyah Subuh only | I could not confirm the Maliki count from the sources I found, so only the 2 rakaat before Subuh, which all schools agree on, are shown |
+| **J** Jafari | Iran | Nafilah Subuh, Zohor, Asar, Maghrib, Isyak | 34 daily nafila: 2 Fajr, 8 Zuhr, 8 Asr, 4 Maghrib, 2 (sitting, counted as 1) after Isha, and the 11-rakaat night prayer |
+
+Not shown (non-emphasised, ghairu mu'akkadah): the extra 2 rakaat before/after Zohor, 4 before Asar, 2 before Maghrib, 2 before Isyak. The country-to-set mapping is a default; mixed countries (for example Egypt, Iraq, Europe) can be switched at `/country`.
+
+**Friday prayer** (Fridays only, after Zohor in the cycle):
+- Singapore: "Jumaat Sesi 1" at Zohor time and "Jumaat Sesi 2" from 14:00, as on the [MUIS Friday prayers page](https://www.muis.gov.sg/community/mosque/friday-prayers/) (session 1 is given there as "Zohor", session 2 as "From 2:00 PM").
+- Other countries: Zohor + a number of minutes, **default 30**, changeable at `/country` ("Friday prayer: minutes after Zohor"). Each mosque sets its own time, so adjust it to yours. Malaysia, Brunei and Indonesia show the name "Jumaat", the rest "Jumuah".
+
+Sources used for the rakaat and school differences: [islamweb fatwa on the number of rawatib](https://islamweb.net/en/fatwa/84719/number-of-rawaatib-prayers), [islamqa.org (Shafi'i fiqh)](https://islamqa.org/shafii/shafiifiqh/30058/how-many-rakahs-are-fard-or-sunnah-in-the-five-daily-prayers/), [Seekersguidance on the order of sunnah prayers](https://seekersguidance.org/answers/shafii-fiqh/order-of-sunnah-prayers-in-shafii-school/), [WikiShia on nafila prayers](https://en.wikishia.net/view/Nafila_prayer). These are general references, not a fatwa for your situation.
 
 ## What it does
 - Big 7-segment clock with red seconds, Gregorian date, Hijri date (tabular calendar, can differ from local moon-sighting by a day).

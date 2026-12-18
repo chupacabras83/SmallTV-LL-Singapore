@@ -62,32 +62,34 @@ void saveStore() { EEPROM.put(0, st); EEPROM.commit(); }
 // ---- country / calculation method. Singapore uses the official MUIS data; every other country uses the Aladhan API ----
 // Name|Capital city|Aladhan method|Asr school (0 Shafi'i/Jumhur, 1 Hanafi)|POSIX timezone|ISO code
 static const char CT[] PROGMEM =
-"Singapore|Singapore|11|0|<+08>-8|MUIS|hRW--lW\n" "Malaysia|Kuala Lumpur|17|0|<+08>-8|JAKIM|BRWB-lY\n" "Brunei|Bandar Seri Begawan|17|0|<+08>-8|MORA|SY---oR\n"
-"Indonesia|Jakarta|20|0|<+07>-7|KEMENAG|hRW---\n" "Thailand|Bangkok|3|0|<+07>-7|CICOT|QRWB--\n" "Philippines|Manila|3|0|PST-8|NCMF|hBR--tWdY\n"
-"Pakistan|Islamabad|1|1|PKT-5|UISK|SG----wWcW\n" "India|New Delhi|1|1|IST-5:30|CWC|HOWG-dB\n" "Bangladesh|Dhaka|1|1|<+06>-6|IFB|SG----oR\n"
-"Sri Lanka|Colombo|1|0|<+0530>-5:30|MMRCA|VGOM--\n" "Maldives|Male|3|0|<+05>-5|MIA|SR----rGcW\n" "Afghanistan|Kabul|1|1|<+0430>-4:30|MORA|VKRG-dW\n"
-"Iran|Tehran|7|0|<+0330>-3:30|UTIGP|HGWR-dR\n" "Iraq|Baghdad|3|0|<+03>-3|MWL|HRWK--\n" "Saudi Arabia|Makkah|4|0|<+03>-3|UAQ|SG----bW\n"
-"United Arab Emirates|Dubai|16|0|<+04>-4|GAIAE|ERGWK-\n" "Qatar|Doha|10|0|<+03>-3|MOEIA|SM----wW\n" "Kuwait|Kuwait City|9|0|<+03>-3|MAWQAF|HGWR-tK\n"
-"Bahrain|Manama|8|0|<+03>-3|SCIA|SR----wW\n" "Oman|Muscat|8|0|<+04>-4|MARA|ERWRG-\n" "Yemen|Sanaa|8|0|<+03>-3|MWL|HRWK--\n"
-"Jordan|Amman|23|0|<+03>-3|MOAWQ|HKWG-tR\n" "Lebanon|Beirut|3|0|EET-2EEST,M3.5.0/0,M10.5.0/0|MWL|ZRWR--dG\n" "Syria|Damascus|3|0|<+03>-3|MWL|HRWK--\n"
-"Egypt|Cairo|5|0|EET-2EEST,M4.5.5/0,M10.5.4/24|EGAS|HRWK-dY\n" "Libya|Tripoli|3|0|EET-2|MWL|ZRKG-cW\n" "Tunisia|Tunis|18|0|CET-1|MRA|SR----oWcR\n"
-"Algeria|Algiers|19|0|CET-1|MARA|VGW---cR\n" "Morocco|Rabat|21|0|<+01>-1|MHAI|SR----dG\n" "Sudan|Khartoum|5|0|CAT-2|EGAS|HRWK-tG\n"
-"Turkey|Ankara|13|0|<+03>-3|DIYANET|SR----cW\n" "Russia|Moscow|14|0|MSK-3|DUM|HWBR--\n" "Kazakhstan|Astana|3|1|<+05>-5|DUMK|SL----dY\n"
-"Uzbekistan|Tashkent|3|1|<+05>-5|MWL|HLWG--\n" "United Kingdom|London|3|0|GMT0BST,M3.5.0/1,M10.5.0|MWL|SB----J\n" "France|Paris|12|0|CET-1CEST,M3.5.0,M10.5.0/3|UOIF|VBWR--\n"
-"Germany|Berlin|3|0|CET-1CEST,M3.5.0,M10.5.0/3|MWL|HKRY--\n" "Netherlands|Amsterdam|3|0|CET-1CEST,M3.5.0,M10.5.0/3|MWL|HRWB--\n" "Belgium|Brussels|3|0|CET-1CEST,M3.5.0,M10.5.0/3|MWL|VKYR--\n"
-"Spain|Madrid|3|0|CET-1CEST,M3.5.0,M10.5.0/3|MWL|ZRYR--\n" "Italy|Rome|3|0|CET-1CEST,M3.5.0,M10.5.0/3|MWL|VGWR--\n" "Portugal|Lisbon|22|0|WET0WEST,M3.5.0/1,M10.5.0|CIL|VGRR--dY\n"
-"United States|Washington|2|0|EST5EDT,M3.2.0,M11.1.0|ISNA|BRWB--\n" "Canada|Ottawa|2|0|EST5EDT,M3.2.0,M11.1.0|ISNA|ZRWR--dR\n" "Australia|Canberra|3|0|AEST-10AEDT,M10.1.0,M4.1.0/3|MWL|SB----jWdW\n"
-"New Zealand|Wellington|3|0|NZST-12NZDT,M9.5.0,M4.1.0/3|MWL|SB----jWdR\n" "South Africa|Pretoria|3|0|SAST-2|MWL|HRGB--\n" "Nigeria|Abuja|3|0|WAT-1|MWL|VGWG--\n"
-"Kenya|Nairobi|3|0|EAT-3|MWL|HKRG--\n" "Senegal|Dakar|3|0|GMT0|MWL|VGYR--dG\n";
-struct Cfg { uint32_t magic; uint8_t ctry, method; char city[28]; char tz[44]; struct SpkCfg { char ip[16]; uint8_t on, act; int8_t vol; } sp[4]; uint32_t lastUpd; } cfg;     // stored at EEPROM offset 300 (separate from Store, nothing is wiped)
+"Singapore|Singapore|11|0|<+08>-8|MUIS|hRW--lW|S\n" "Malaysia|Kuala Lumpur|17|0|<+08>-8|JAKIM|BRWB-lY|S\n" "Brunei|Bandar Seri Begawan|17|0|<+08>-8|MORA|SY---oR|S\n"
+"Indonesia|Jakarta|20|0|<+07>-7|KEMENAG|hRW---|S\n" "Thailand|Bangkok|3|0|<+07>-7|CICOT|QRWB--|S\n" "Philippines|Manila|3|0|PST-8|NCMF|hBR--tWdY|S\n"
+"Pakistan|Islamabad|1|1|PKT-5|UISK|SG----wWcW|H\n" "India|New Delhi|1|1|IST-5:30|CWC|HOWG-dB|H\n" "Bangladesh|Dhaka|1|1|<+06>-6|IFB|SG----oR|H\n"
+"Sri Lanka|Colombo|1|0|<+0530>-5:30|MMRCA|VGOM--|S\n" "Maldives|Male|3|0|<+05>-5|MIA|SR----rGcW|S\n" "Afghanistan|Kabul|1|1|<+0430>-4:30|MORA|VKRG-dW|H\n"
+"Iran|Tehran|7|0|<+0330>-3:30|UTIGP|HGWR-dR|J\n" "Iraq|Baghdad|3|0|<+03>-3|MWL|HRWK--|S\n" "Saudi Arabia|Makkah|4|0|<+03>-3|UAQ|SG----bW|S\n"
+"United Arab Emirates|Dubai|16|0|<+04>-4|GAIAE|ERGWK-|S\n" "Qatar|Doha|10|0|<+03>-3|MOEIA|SM----wW|S\n" "Kuwait|Kuwait City|9|0|<+03>-3|MAWQAF|HGWR-tK|S\n"
+"Bahrain|Manama|8|0|<+03>-3|SCIA|SR----wW|S\n" "Oman|Muscat|8|0|<+04>-4|MARA|ERWRG-|S\n" "Yemen|Sanaa|8|0|<+03>-3|MWL|HRWK--|S\n"
+"Jordan|Amman|23|0|<+03>-3|MOAWQ|HKWG-tR|S\n" "Lebanon|Beirut|3|0|EET-2EEST,M3.5.0/0,M10.5.0/0|MWL|ZRWR--dG|S\n" "Syria|Damascus|3|0|<+03>-3|MWL|HRWK--|S\n"
+"Egypt|Cairo|5|0|EET-2EEST,M4.5.5/0,M10.5.4/24|EGAS|HRWK-dY|S\n" "Libya|Tripoli|3|0|EET-2|MWL|ZRKG-cW|M\n" "Tunisia|Tunis|18|0|CET-1|MRA|SR----oWcR|M\n"
+"Algeria|Algiers|19|0|CET-1|MARA|VGW---cR|M\n" "Morocco|Rabat|21|0|<+01>-1|MHAI|SR----dG|M\n" "Sudan|Khartoum|5|0|CAT-2|EGAS|HRWK-tG|M\n"
+"Turkey|Ankara|13|0|<+03>-3|DIYANET|SR----cW|H\n" "Russia|Moscow|14|0|MSK-3|DUM|HWBR--|H\n" "Kazakhstan|Astana|3|1|<+05>-5|DUMK|SL----dY|H\n"
+"Uzbekistan|Tashkent|3|1|<+05>-5|MWL|HLWG--|H\n" "United Kingdom|London|3|0|GMT0BST,M3.5.0/1,M10.5.0|MWL|SB----J|S\n" "France|Paris|12|0|CET-1CEST,M3.5.0,M10.5.0/3|UOIF|VBWR--|S\n"
+"Germany|Berlin|3|0|CET-1CEST,M3.5.0,M10.5.0/3|MWL|HKRY--|S\n" "Netherlands|Amsterdam|3|0|CET-1CEST,M3.5.0,M10.5.0/3|MWL|HRWB--|S\n" "Belgium|Brussels|3|0|CET-1CEST,M3.5.0,M10.5.0/3|MWL|VKYR--|S\n"
+"Spain|Madrid|3|0|CET-1CEST,M3.5.0,M10.5.0/3|MWL|ZRYR--|S\n" "Italy|Rome|3|0|CET-1CEST,M3.5.0,M10.5.0/3|MWL|VGWR--|S\n" "Portugal|Lisbon|22|0|WET0WEST,M3.5.0/1,M10.5.0|CIL|VGRR--dY|S\n"
+"United States|Washington|2|0|EST5EDT,M3.2.0,M11.1.0|ISNA|BRWB--|S\n" "Canada|Ottawa|2|0|EST5EDT,M3.2.0,M11.1.0|ISNA|ZRWR--dR|S\n" "Australia|Canberra|3|0|AEST-10AEDT,M10.1.0,M4.1.0/3|MWL|SB----jWdW|S\n"
+"New Zealand|Wellington|3|0|NZST-12NZDT,M9.5.0,M4.1.0/3|MWL|SB----jWdR|S\n" "South Africa|Pretoria|3|0|SAST-2|MWL|HRGB--|S\n" "Nigeria|Abuja|3|0|WAT-1|MWL|VGWG--|M\n"
+"Kenya|Nairobi|3|0|EAT-3|MWL|HKRG--|S\n" "Senegal|Dakar|3|0|GMT0|MWL|VGYR--dG|M\n";
+struct Cfg { uint32_t magic; uint8_t ctry, method; char city[28]; char tz[44]; struct SpkCfg { char ip[16]; uint8_t on, act; int8_t vol; } sp[4]; uint32_t lastUpd; uint8_t jum; char prof; } cfg;     // stored at EEPROM offset 300 (separate from Store, nothing is wiped)
 #define CFG_MAGIC 0xC0FFEE04
 // ---- speakers: up to 4 Cast speakers, found by mDNS on the same Wi-Fi. Azan plays on every enabled one ----
 char spkName[4][26]; bool spkVideo[4];                           // RAM only, filled by discovery
 const char* spkIp() { for (int k = 0; k < 4; k++) if (cfg.sp[k].ip[0] && cfg.sp[k].on) return cfg.sp[k].ip; return SPEAKER_IP; }   // first enabled speaker (manual /cast/* tests)
+int jumOff() { return (cfg.jum >= 1 && cfg.jum <= 120) ? cfg.jum : 30; }   // Friday prayer: minutes after Zohor (not Singapore)
 int spkFind(const char* ip) { for (int k = 0; k < 4; k++) if (!strcmp(cfg.sp[k].ip, ip)) return k; return -1; }
 bool anySpk() { for (int k = 0; k < 4; k++) if (cfg.sp[k].ip[0] && cfg.sp[k].on) return true; return strlen(SPEAKER_IP) > 0; }
 static_assert(sizeof(Store) <= 300, "Store overlaps Cfg");
-struct Ct { char name[24], city[28], tz[44], abbr[8], flag[16]; uint8_t method, school; } ct;       // active country settings
+struct Ct { char name[24], city[28], tz[44], abbr[8], flag[16]; uint8_t method, school; char prof; } ct;       // active country settings
+char profile() { return (cfg.prof == 'S' || cfg.prof == 'H' || cfg.prof == 'M' || cfg.prof == 'J') ? cfg.prof : ct.prof; }
 bool ctLine(int idx, char* out, size_t n) {
   const char* p = CT; int i = 0;
   while (i < idx) { char c = pgm_read_byte(p++); if (!c) return false; if (c == '\n') i++; }
@@ -98,11 +100,11 @@ void loadCfg() { EEPROM.get(300, cfg); if (cfg.magic != CFG_MAGIC) { memset(&cfg
 void saveCfg() { EEPROM.put(300, cfg); EEPROM.commit(); }
 void ctLoad() {
   char ln[128]; if (!ctLine(cfg.ctry, ln, sizeof ln)) { cfg.ctry = 0; ctLine(0, ln, sizeof ln); }
-  char* f[7]; int nf = 0; f[nf++] = ln; for (char* q = ln; *q && nf < 7; q++) if (*q == '|') { *q = 0; f[nf++] = q + 1; }
-  while (nf < 7) f[nf++] = (char*)"";
+  char* f[8]; int nf = 0; f[nf++] = ln; for (char* q = ln; *q && nf < 8; q++) if (*q == '|') { *q = 0; f[nf++] = q + 1; }
+  while (nf < 8) f[nf++] = (char*)"";
   strlcpy(ct.name, f[0], sizeof ct.name); strlcpy(ct.city, cfg.city[0] ? cfg.city : f[1], sizeof ct.city);
   ct.method = cfg.method != 255 ? cfg.method : atoi(f[2]); ct.school = atoi(f[3]);
-  strlcpy(ct.tz, cfg.tz[0] ? cfg.tz : f[4], sizeof ct.tz); strlcpy(ct.abbr, f[5], sizeof ct.abbr); strlcpy(ct.flag, f[6], sizeof ct.flag);
+  strlcpy(ct.tz, cfg.tz[0] ? cfg.tz : f[4], sizeof ct.tz); strlcpy(ct.abbr, f[5], sizeof ct.abbr); strlcpy(ct.flag, f[6], sizeof ct.flag); ct.prof = f[7][0] ? f[7][0] : 'S';
 }
 
 const uint16_t C_BG = 0x0000, C_TXT = 0xFFFF, C_YEL = 0xFFE0, C_LIME = 0x87E0, C_CYAN = 0x07FF, C_RED = 0xF800,
@@ -353,7 +355,7 @@ String rng(long a, long b) { return hhmm(a) + "-" + hhmm(b - 1); }
 
 struct Info {
   bool ok; int nextIdx; long nextAbs; long secsLeft;
-  String curLine; String curName; int nEx; String ex[9]; uint16_t exC[9];
+  String curLine; String curName; int nEx; String ex[20];
 };
 Info computeInfo(time_t now, struct tm* t) {
   Info I; I.ok = false; I.nEx = 0; I.nextIdx = 0; I.nextAbs = 0; I.secsLeft = 0;
@@ -372,20 +374,31 @@ Info computeInfo(time_t now, struct tm* t) {
     else { I.curName = "Dhuha"; I.curLine = "Dhuha " + rng(dh, ce - DHUHA_BEFORE_ZOHOR + 1); }
   } else { I.curName = NAMES[ci]; I.curLine = String(NAMES[ci]) + " " + rng(cs, ce); }
 
-  // all periods of the day, scrolled in the extras row (current one excluded)
+  // every period of the day, in time order, for the rolling green box. "Name|range". Sunnah windows = the whole time of the related prayer
   const int16_t* p0 = timesFor(now, 0); const int16_t* p1 = timesFor(now, 1);
   if (p0 && p1) {
     long sub2 = 1440L + p1[0], dh = p0[1] + DHUHA_AFTER_SYURUK, dhe = p0[2] - DHUHA_BEFORE_ZOHOR, mg = p0[4];
-    auto add = [&](const char* nm, String r, uint16_t col) { if (I.curName != nm && I.nEx < 9) { I.ex[I.nEx] = String(nm) + " " + r; I.exC[I.nEx] = col; I.nEx++; } };
-    add("Subuh", rng(p0[0], p0[1]), C_CYAN);
-    add("Syuruk", rng(p0[1], dh), C_YEL);
-    add("Dhuha", rng(dh, dhe + 1), C_LIME);
-    add("Zohor", rng(p0[2], p0[3]), C_CYAN);
-    add("Asar", rng(p0[3], p0[4]), C_CYAN);
-    add("Maghrib", rng(p0[4], p0[5]), C_CYAN);
-    add("Isyak", rng(p0[5], sub2), C_CYAN);
-    add("Witr", rng(p0[5], sub2), C_LIME);
-    add("Tahajjud", rng(mg + (sub2 - mg) * 2 / 3, sub2), C_TXT);
+    char P = profile(); bool fri = t->tm_wday == 5, sh = (P == 'S' || P == 'H');   // S = Shafi'i/Hanbali (10 rakaat), H = Hanafi (12), M = Maliki (only the Fajr sunnah is shown), J = Jafari (nafilah)
+    auto add = [&](const char* nm, String r) { if (I.nEx < 20) I.ex[I.nEx++] = String(nm) + "|" + r; };
+    add(P == 'J' ? "Nafilah Subuh" : "Qabliyah Subuh", rng(p0[0], p0[1]));
+    add("Subuh", rng(p0[0], p0[1]));
+    add("Syuruk", rng(p0[1], dh));
+    add("Dhuha", rng(dh, dhe + 1));
+    if (P == 'J') add("Nafilah Zohor", rng(p0[2], p0[3])); else if (sh) add("Qabliyah Zohor", rng(p0[2], p0[3]));
+    add("Zohor", rng(p0[2], p0[3]));
+    if (fri) {
+      if (cfg.ctry == 0) { add("Jumaat Sesi 1", hhmm(p0[2])); add("Jumaat Sesi 2", "14:00"); }          // MUIS: session 1 = Zohor, session 2 from 2:00 PM
+      else add((cfg.ctry >= 1 && cfg.ctry <= 3) ? "Jumaat" : "Jumuah", hhmm(p0[2] + jumOff()));        // Zohor + configurable minutes
+    }
+    if (sh) add("Ba'diyah Zohor", rng(p0[2], p0[3]));
+    if (P == 'J') add("Nafilah Asar", rng(p0[3], p0[4]));
+    add("Asar", rng(p0[3], p0[4]));
+    add("Maghrib", rng(p0[4], p0[5]));
+    if (P == 'J') add("Nafilah Maghrib", rng(p0[4], p0[5])); else if (sh) add("Ba'diyah Maghrib", rng(p0[4], p0[5]));
+    add("Isyak", rng(p0[5], sub2));
+    if (P == 'J') add("Nafilah Isyak", rng(p0[5], sub2)); else if (sh) add("Ba'diyah Isyak", rng(p0[5], sub2));
+    add("Witr", rng(p0[5], sub2));
+    add("Tahajjud", rng(mg + (sub2 - mg) * 2 / 3, sub2));
   }
   return I;
 }
@@ -445,7 +458,10 @@ const int NAME_H = 24, RANGE_H = 22;
 void drawNameRange(int y0, int boxH, int tx, const String& nm, const String& rg, uint16_t fg, uint16_t bg) {
   int rx = 228 - segStrW(rg, RANGE_H);
   drawSegStr(rg, rx, y0 + (boxH - RANGE_H) / 2, RANGE_H, fg, bg);
-  drawName(nm, tx, y0 + (boxH - NAME_H) / 2, NAME_H, rx - tx - 8, fg);
+  int avail = rx - tx - 8, sp = nm.indexOf(' ');
+  if (sp > 0) {                                                                         // two-word name: one word above the other, both stretched to the full width before the time
+    nameStretch = true; drawName(nm.substring(0, sp), tx, y0 + 2, 16, avail, fg); drawName(nm.substring(sp + 1), tx, y0 + 20, 16, avail, fg); nameStretch = false;
+  } else drawName(nm, tx, y0 + (boxH - NAME_H) / 2, NAME_H, avail, fg);
 }
 void drawBoxA(const String& label, const String& name, const String& rg) {
   panel(A_Y, 38, C_BRN, C_BRNB);
@@ -469,7 +485,7 @@ void drawBoxB(bool isNext, const String& nm, const String& value, const String& 
 }
 int buildSeq(const Info& I, String* seq) {                          // periods that follow the next prayer, in time order, wrapping round
   String nx = NAMES[I.nextIdx]; int ns = 0, p = -1;
-  for (int i = 0; i < I.nEx; i++) if (I.ex[i].substring(0, I.ex[i].indexOf(' ')) == nx) p = i;
+  for (int i = 0; i < I.nEx; i++) if (I.ex[i].substring(0, I.ex[i].indexOf('|')) == nx) p = i;
   if (p >= 0) { for (int k = 1; k < I.nEx; k++) seq[ns++] = I.ex[(p + k) % I.nEx]; }
   else for (int i = 0; i < I.nEx; i++) seq[ns++] = I.ex[i];
   return ns;
@@ -489,13 +505,13 @@ void drawNext(time_t now, struct tm* t, bool force) {
     boxAKey = I.curLine;
   }
   // GREEN box: one full cycle, 5 s each: NEXT prayer (with countdown), then every following period in time order, wrapping round; never back-and-forth
-  String nxName = NAMES[I.nextIdx]; String seq[9]; int ns = buildSeq(I, seq);
+  String nxName = NAMES[I.nextIdx]; String seq[20]; int ns = buildSeq(I, seq);
   int pos = (int)((millis() / 5000) % (ns + 1));
   bool showNext = (pos == 0);
   String keyB = showNext ? "N" + String(I.nextIdx) + "_" + I.nextAbs : "O" + seq[pos - 1];
   if (keyB != rowAKey) {
     if (showNext) { String nm = nxName; nm.toUpperCase(); drawBoxB(true, nm, hhmm(I.nextAbs), "NEXT PRAYER:"); }
-    else { String o = seq[pos - 1]; int sp = o.indexOf(' '); String nm = o.substring(0, sp); nm.toUpperCase(); drawBoxB(false, nm, o.substring(sp + 1), "OTHER PRAYERS:"); }
+    else { String o = seq[pos - 1]; int sp = o.indexOf('|'); String nm = o.substring(0, sp); nm.toUpperCase(); drawBoxB(false, nm, o.substring(sp + 1), "OTHER PRAYERS:"); }
     rowAKey = keyB; cdKey = "";                                                         // box was repainted: countdown must be drawn again
   }
   if (showNext) {                                                                     // countdown "(hh:mm:ss)", same height as the prayer time
@@ -938,7 +954,7 @@ void setup() {
     time_t now = time(nullptr); struct tm t; localtime_r(&now, &t); char b[32]; strftime(b, sizeof b, "%Y-%m-%d %H:%M:%S", &t);
     String o = String("firmware ") + FW_VERSION + " update: " + updMsg + "\nspeakers " + speakerSummary() + "\ncountry " + ct.name + " city " + ct.city + " method " + ct.method + " school " + ct.school + " tz " + ct.tz + "\ntime " + b + "\nssid " + WiFi.SSID() + " rssi " + WiFi.RSSI() + " ch " + WiFi.channel() + "\n";
     for (int i = 0; i < 8; i++) if (st.days[i].key) { o += String(st.days[i].key) + ":"; for (int k = 0; k < 6; k++) o += " " + hhmm(st.days[i].p[k]); o += "\n"; }
-    if (now > 1700000000) { Info I = computeInfo(now, &t); if (I.ok) { o += String("next ") + NAMES[I.nextIdx] + " " + hhmm(I.nextAbs) + " in " + I.secsLeft + "s\n"; o += I.curLine + "\n"; String sq[9]; int ns = buildSeq(I, sq); o += String("cycle: ") + NAMES[I.nextIdx] + " (next)"; for (int i = 0; i < ns; i++) o += " > " + sq[i].substring(0, sq[i].indexOf(' ')); o += "\n"; } }
+    if (now > 1700000000) { Info I = computeInfo(now, &t); if (I.ok) { o += String("next ") + NAMES[I.nextIdx] + " " + hhmm(I.nextAbs) + " in " + I.secsLeft + "s\n"; o += I.curLine + "\n"; String sq[20]; int ns = buildSeq(I, sq); o += String("cycle: ") + NAMES[I.nextIdx] + " (next)"; for (int i = 0; i < ns; i++) o += " > " + sq[i].substring(0, sq[i].indexOf('|')); o += "\n"; } }
     int hy, hm, hd; hijri(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, hy, hm, hd);
     o += String("hijri ") + hd + " " + HM[constrain(hm - 1, 0, 11)] + " " + hy + "\n";
     o += "w2 hijri " + String(tft.textWidth(String("Thu, ") + hd + " " + HM[constrain(hm - 1, 0, 11)] + " " + hy, 2)) + "\n";
@@ -948,7 +964,7 @@ void setup() {
   web.on("/country", []() {
     if (web.hasArg("c")) {
       cfg.ctry = web.arg("c").toInt(); strlcpy(cfg.city, web.arg("city").c_str(), sizeof cfg.city); strlcpy(cfg.tz, web.arg("tz").c_str(), sizeof cfg.tz);
-      cfg.method = web.arg("m").length() ? web.arg("m").toInt() : 255; saveCfg();
+      cfg.method = web.arg("m").length() ? web.arg("m").toInt() : 255; cfg.jum = web.arg("j").length() ? web.arg("j").toInt() : 0; cfg.prof = web.arg("r").length() ? web.arg("r")[0] : 0; saveCfg();
       for (int i = 0; i < 8; i++) st.days[i].key = 0; saveStore();
       web.send(200, "text/html", "<html><body style='font-family:sans-serif'><h3>Saved. Rebooting and downloading prayer times...</h3></body></html>");
       delay(1500); ESP.restart();
@@ -956,7 +972,7 @@ void setup() {
       String h = F("<html><head><meta name=viewport content='width=device-width'></head><body style='font-family:sans-serif;font-size:18px'><h3>Prayer times: country</h3><form action=/country><select name=c style='font-size:18px'>");
       char ln[128]; for (int i = 0; ctLine(i, ln, sizeof ln); i++) { char* e = strchr(ln, '|'); if (e) *e = 0; h += String("<option value=") + i + (i == cfg.ctry ? " selected>" : ">") + ln + "</option>"; }
       h += String("</select><p>City (blank = capital)<br><input name=city value='") + cfg.city + "'><p>Timezone override, POSIX (blank = default)<br><input name=tz value='" + cfg.tz
-         + "'><p>Method override 0-23 (blank = default)<br><input name=m size=3 value='" + (cfg.method == 255 ? String("") : String(cfg.method)) + "'><p><button style='font-size:18px'>Save and reboot</button></form><p>Now: "
+         + "'><p>Method override 0-23 (blank = default)<br><input name=m size=3 value='" + (cfg.method == 255 ? String("") : String(cfg.method)) + "'><p>Friday prayer: minutes after Zohor (blank = 30; Singapore uses MUIS sessions)<br><input name=j size=3 value='" + (cfg.jum ? String(cfg.jum) : String("")) + "'><p>Sunnah prayer set (blank = by country): S = Shafi'i/Hanbali, H = Hanafi, M = Maliki, J = Jafari<br><input name=r size=2 value='" + (cfg.prof ? String(cfg.prof) : String("")) + "'><p><button style='font-size:18px'>Save and reboot</button></form><p>Now: "
          + ct.name + " / " + ct.city + " / method " + ct.method + " / " + ct.tz + "</body></html>";
       web.send(200, "text/html", h);
     }
