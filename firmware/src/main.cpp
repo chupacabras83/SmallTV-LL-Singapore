@@ -610,6 +610,8 @@ void addNetworks() {
   if (strlen(WIFI_SSID_4)) wifiMulti.addAP(WIFI_SSID_4, WIFI_PASS_4);
   if (st.ssid[0]) wifiMulti.addAP(st.ssid, st.pass);      // network entered via the phone setup page
 }
+
+
 void startSetup() {
   apOn = true;
   WiFi.mode(WIFI_AP_STA);
@@ -887,7 +889,7 @@ MrY=
 )PEM";
 #endif
 String updMsg = "not checked yet";
-String autoUpdate() {                                           // GitHub release check; TLS is validated against pinned roots, never "insecure"
+String autoUpdate(bool fromBoot = false) {                      // GitHub release check; TLS is validated against pinned roots, never "insecure"
 #ifdef SLIM
   return "slim build";
 #else
@@ -908,7 +910,10 @@ String autoUpdate() {                                           // GitHub releas
   BearSSL::WiFiClientSecure c; c.setTrustAnchors(&roots); c.setX509Time(now); c.setTimeout(20000);
   bool small = c.probeMaxFragmentLength("raw.githubusercontent.com", 443, 1024);          // server can use small TLS records?
   if (small) c.setBufferSizes(1024, 512);
-  else { if (ESP.getMaxFreeBlockSize() < 19000) return String("not enough memory for download, block ") + ESP.getMaxFreeBlockSize(); c.setBufferSizes(16709, 512); }
+  else { if (ESP.getMaxFreeBlockSize() < 19000) {
+      if (!fromBoot) { delay(200); ESP.restart(); }           // heap's too fragmented right now; reboot and let the fresh-boot check retry cleanly
+      return String("not enough memory for download, block ") + ESP.getMaxFreeBlockSize();
+    } c.setBufferSizes(16709, 512); }
   ESPhttpUpdate.setClientTimeout(20000); ESPhttpUpdate.rebootOnUpdate(true); ESPhttpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   t_httpUpdate_return r = ESPhttpUpdate.update(c, String(UPDATE_BASE) + "latest.bin");
   return String("update to ") + ver + " failed: " + ESPhttpUpdate.getLastErrorString() + " heap " + ESP.getFreeHeap();   // on success the box reboots
@@ -954,11 +959,18 @@ void setup() {
 
   WiFi.persistent(false); WiFi.setAutoReconnect(true);
   WiFi.mode(WIFI_STA);
+  bool openJoined = false;
   addNetworks();
   uint32_t t0 = millis();
   bool haveNet = strlen(WIFI_SSID_1) || strlen(WIFI_SSID_2) || strlen(WIFI_SSID_3) || strlen(WIFI_SSID_4) || st.ssid[0];
-  while (haveNet && wifiMulti.run() != WL_CONNECTED && millis() - t0 < 20000) delay(250);   // no saved network at all: go straight to setup      // 20 s to find a known network, then the setup AP
+  if (!openJoined) while (haveNet && wifiMulti.run() != WL_CONNECTED && millis() - t0 < 20000) delay(250);   // no saved network at all: go straight to setup      // 20 s to find a known network, then the setup AP
   configTime(ct.tz, "pool.ntp.org", "time.google.com", "time.cloudflare.com");   // POSIX TZ string -> DST handled
+
+  if (WiFi.isConnected()) {                             // OTA check runs here, before the web server/mDNS/cast-discovery start up and
+    uint32_t tt0 = millis();                            // fragment the heap -- the firmware download needs one big contiguous block,
+    while (time(nullptr) < 1700000000 && millis() - tt0 < 8000) delay(200);   // and this is the freshest the heap ever gets after boot
+    updMsg = autoUpdate(true);
+  }
 
   web.on("/", []() { web.send(200, "text/plain", String("SmallTV custom fw. IP ") + WiFi.localIP().toString() + "\n/info  /country  /inv?on=0|1  /bl?v=0-100  /rot?r=0-3  /wifi  /update (OTA)\n"); });
   web.on("/info", []() {
