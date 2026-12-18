@@ -14,6 +14,8 @@ Standalone prayer-time clock firmware for the **GeekMagic SmallTV-Ultra** (ESP82
 
 *Azan screen shown while the prayer time plays: the prayer name in a yellow box, then the start time, "to", and the end time.*
 
+The green box cycles through every period, 5 seconds each (photos of a real box, 14 frames of one full cycle, left to right, top to bottom; Singapore):
+
 ![Green box rotation](images/screen-rotation.jpg)
 
 *Six frames, 5 seconds apart: the green box rolls from the next prayer with its countdown (Subuh) through Witr, Tahajjud, Syuruk, Dhuha and Zohor while the clock runs. The Wi-Fi box is blurred in this public copy.*
