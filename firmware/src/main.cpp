@@ -17,6 +17,9 @@
 #include <WiFiClientSecure.h>
 #include <DNSServer.h>
 #include <EEPROM.h>
+#include <base64.h>
+#include <libb64/cdecode.h>
+#include <bearssl/bearssl_rsa.h>
 #include <ArduinoJson.h>
 #include <TFT_eSPI.h>
 #include <time.h>
@@ -933,6 +936,7 @@ void discoverSpk() {
   }
   if (changed) saveCfg();
 }
+
 String speakersPage() {
   String h = F("<html><head><meta name=viewport content='width=device-width'></head><body style='font-family:sans-serif;font-size:17px'><h3>Cast speakers on this Wi-Fi</h3><p>The azan plays on every speaker switched ON. New audio speakers are enrolled automatically; video devices are listed but stay OFF unless you switch them on.<p>");
   for (int k = 0; k < SPK_MAX; k++) if (spx[k].ip[0]) {
