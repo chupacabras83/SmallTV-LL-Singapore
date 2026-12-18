@@ -242,7 +242,10 @@ void drawHeader(struct tm* t) {
   tft.setSwapBytes(true);
   drawFlag(ct.flag);                                                              // flag at the very top, country name spelled below it (max 50 px wide = old logo width)
   { String cn = ct.name; cn.toUpperCase(); if (cn == "UNITED ARAB EMIRATES") cn = "UAE"; else if (cn == "UNITED KINGDOM") cn = "UK"; else if (cn == "UNITED STATES") cn = "USA";
-    drawName(cn, 4, 38, 11, 50, C_TXT); }
+    int nl = cn.length();                                                       // up to 9 letters: small 6x8 font, one letter at a time, so it stays readable in 50 px
+    if (nl <= 9) { tft.setFreeFont(NOFREE); tft.setTextColor(C_TXT); tft.setTextDatum(TL_DATUM); int pitch = nl > 1 ? 45 / (nl - 1) : 6; if (pitch > 6) pitch = 6;
+      int x0 = 4 + (50 - ((nl - 1) * pitch + 5)) / 2; for (int i = 0; i < nl; i++) tft.drawString(String(cn[i]), x0 + i * pitch, 39, 1); }
+    else drawName(cn, 4, 38, 11, 50, C_TXT); }
   drawName(ct.abbr, 56, 1, 18, 64, C_CYAN);                    // country flag + governing body (MUIS for Singapore), same spot as before
   tft.fillRect(122, 1, 2, 17, C_TXT);                                           // separator | between MUIS and the Hijri date
   // right of the separator: Hijri date (month shortened with a dot only if it would hit the separator)
