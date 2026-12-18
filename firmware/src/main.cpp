@@ -720,14 +720,15 @@ void drawAzan(time_t now, int i, bool on, bool full) {
     const int16_t* p = timesFor(now, 0); if (!p) return;
     static const int nxt[6] = {1, 2, 3, 4, 5, 0};
     const int16_t* q = (i == 5) ? timesFor(now, 1) : p; long a = p[i], b = (i == 5) ? (q ? q[0] : p[0]) : p[nxt[i]];
-    const int W = 48, H = 46, T = 10, G = 6, CW = 16;
+    const int W = 50, H = 56, T = 12, G = 2, CW = 20;   // same drawing as the main clock (solid segments, stroke ~ H/4.7), widened to fill the screen
     for (int r = 0; r < 2; r++) {
-      String v = hhmm(r ? b : a); int y = r ? 168 : 92, x = 120 - (4 * W + CW + 4 * G) / 2;
+      String v = hhmm(r ? b : a); int y = r ? 172 : 90, x = 4;                       // x = 4 .. 236 edge to edge
       for (unsigned k = 0; k < v.length(); k++) {
-        if (v[k] == ':') { tft.fillCircle(x + CW / 2, y + H / 3, 5, C_CYAN); tft.fillCircle(x + CW / 2, y + 2 * H / 3, 5, C_CYAN); x += CW + G; } else { softDigit(x, y, W, H, T, v[k] - '0', C_CYAN); x += W + G; }
+        if (v[k] == ':') { segColon(x + 2, y, CW, H, T, C_CYAN, C_BG); x += CW + 6; }  // colon: same dots as the main clock
+        else { segDigit(x, y, W, H, T, v[k] - '0', C_CYAN, C_BG); x += W + G; }
       }
     }
-    drawNameC("to", 120, 142, 24, C_TXT);
+    drawNameC("to", 120, 148, 22, C_TXT);
   }
   tft.fillRect(11, 10, 218, 70, C_BG);                         // only the prayer name blinks, stretched edge to edge inside its box
   if (on) { String nm = NAMES[i]; nameStretch = true; drawName(nm, 15, 17, 56, 208, C_TXT); drawName(nm, 17, 17, 56, 208, C_TXT); nameStretch = false; }
