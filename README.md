@@ -2,6 +2,8 @@
 
 Standalone prayer-time clock firmware for the **GeekMagic SmallTV-Ultra** (ESP8266, 240x240 ST7789). Once set up it runs by itself, with no PC or phone.
 
+**Where to buy the hardware:** [GeekMagic SmallTV-Ultra on AliExpress](https://www.aliexpress.com/item/1005007937948865.html)
+
 ![Main screen](images/screen-main.jpg)
 
 *Main screen in Singapore mode: flag with the country name under it, MUIS and the Hijri date, clock, current prayer, rolling green box, Wi-Fi box. The Wi-Fi name and IP are blurred in this public copy.*
